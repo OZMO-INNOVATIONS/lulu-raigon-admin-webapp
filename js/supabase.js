@@ -185,12 +185,20 @@ class RaigonSupabaseClient {
     return this.state.salesReports.filter(rep => rep.branch_id === branch.id);
   }
 
+  getBranchManagerName(branch) {
+    if (!branch || !Array.isArray(branch.address_keywords)) return '';
+    const tag = branch.address_keywords.find(kw => typeof kw === 'string' && kw.startsWith('mgr:'));
+    return tag ? tag.slice(4).trim() : '';
+  }
+
   matchBranchByConsignee(consigneeText) {
     const text = (consigneeText || '').toLowerCase();
     if (!text) return null;
     const branches = this.getBranchesForLulu();
     for (const b of branches) {
-      const keywords = Array.isArray(b.address_keywords) ? b.address_keywords : [];
+      const keywords = Array.isArray(b.address_keywords)
+        ? b.address_keywords.filter(kw => typeof kw === 'string' && !kw.startsWith('mgr:'))
+        : [];
       if (keywords.some(kw => kw && text.includes(kw.toLowerCase()))) {
         return b;
       }
@@ -246,18 +254,35 @@ class RaigonSupabaseClient {
     });
   }
 
-  async addBranch(storeName, siteCodes = [], addressKeywords = []) {
+  async addBranch(storeName, siteCodes = [], addressKeywords = [], managerName = '') {
     const shop = await this.ensureLuluShopAndBranches();
     const existing = this.findBranchForStore(storeName, shop.id);
-    if (existing) return existing;
+    const cleanMgr = (managerName || '').trim();
+    if (existing) {
+      if (cleanMgr && this.getBranchManagerName(existing) !== cleanMgr) {
+        const baseKeywords = Array.isArray(existing.address_keywords)
+          ? existing.address_keywords.filter(kw => typeof kw === 'string' && !kw.startsWith('mgr:'))
+          : [];
+        existing.address_keywords = [...baseKeywords, `mgr:${cleanMgr}`];
+        this.saveCache();
+        await this.upsert('branches', existing);
+        this.notify();
+      }
+      return existing;
+    }
 
     const short = this.normalizeStoreName(storeName);
+    const keywords = addressKeywords.length ? [...addressKeywords] : (short ? [short] : []);
+    if (cleanMgr) {
+      keywords.push(`mgr:${cleanMgr}`);
+    }
+
     const branch = {
       id: `branch_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       shop_id: shop.id,
       name: storeName.trim(),
       site_codes: siteCodes,
-      address_keywords: addressKeywords.length ? addressKeywords : (short ? [short] : []),
+      address_keywords: keywords,
       low_stock_threshold: 5,
       created_at: new Date().toISOString()
     };

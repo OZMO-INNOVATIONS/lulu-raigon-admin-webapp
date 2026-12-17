@@ -334,7 +334,7 @@ class DashboardView {
                       </div>
                     </td>
                     <td>
-                      <div class="font-semibold">${rep.managerName || 'Store Team'}</div>
+                      <div class="font-semibold">${rep.managerName || '—'}</div>
                       <div class="text-xs text-muted">${rep.storeCode || rep.phone || ''}</div>
                     </td>
                     <td class="font-bold">${stock}</td>

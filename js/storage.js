@@ -132,11 +132,14 @@ class StorageManager {
     const todayStr = new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
     const noteText = `Synced from Supabase: ${invoices.length} invoice(s), ${salesReports.length} sales report(s).`;
 
+    const branchManager = window.RaigonSupabase.getBranchManagerName(branch);
+
     if (matchingIndices.length > 0) {
       const primaryIdx = matchingIndices[0];
       const primary = reports[primaryIdx];
       reports[primaryIdx] = {
         ...primary,
+        managerName: branchManager || primary.managerName || '',
         stockSupplied,
         soldQty,
         balanceStock,
@@ -167,7 +170,7 @@ class StorageManager {
         storeName,
         storeCode: (branch.site_codes && branch.site_codes[0]) || '',
         storeLogo: 'assets/images/lulu_logo.png',
-        managerName: 'Store Team',
+        managerName: branchManager || '',
         phone: '',
         address: '',
         city: storeName.replace(/^Lulu\s+/i, ''),
@@ -340,7 +343,7 @@ class StorageManager {
     return {
       storeName,
       city: reports[0]?.city || storeName.replace(/^Lulu\s+/i, ''),
-      manager: reports[0]?.managerName || 'Store Team',
+      manager: reports[0]?.managerName || '—',
       totalStock,
       totalSold,
       totalBalance,
