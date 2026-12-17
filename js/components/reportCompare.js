@@ -838,7 +838,7 @@ class ReportCompareManager {
       <div class="page-header">
         <div class="page-title-block">
           <h1 class="page-title">Report <span class="page-title-accent">Compare</span></h1>
-          <p class="page-subtitle">Tally <strong>Raigon Stock (PDF)</strong> against <strong>Lulu Sales (Excel)</strong> · Synced with Supabase</p>
+          <p class="page-subtitle">Tally <strong>Raigon Stock (PDF)</strong> against <strong>Lulu Sales (Excel)</strong></p>
         </div>
         <div class="compare-store-picker">
           <span class="compare-store-picker-label">
