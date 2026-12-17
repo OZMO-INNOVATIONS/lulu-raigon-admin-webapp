@@ -5,6 +5,7 @@
 class AppManager {
   constructor() {
     this.currentView = 'dashboard';
+    this.isInitialLoading = Boolean(window.RaigonSupabase);
   }
 
   init() {
@@ -12,14 +13,38 @@ class AppManager {
     this.checkAuth();
     this.updateWelcomeGreeting();
     this.bindGlobalEvents();
-    this.renderCurrentView();
     this.applyCustomLogo();
-    this.initSupabaseSync();
+    if (this.isInitialLoading) {
+      this.setSyncLoaderVisible(true);
+      this.initSupabaseSync();
+    } else {
+      this.renderCurrentView();
+    }
+  }
+
+  setSyncLoaderVisible(visible) {
+    const loader = document.getElementById('appSyncLoader');
+    const dash = document.getElementById('dashboardView');
+    const comp = document.getElementById('compareView');
+    if (loader) loader.style.display = visible ? 'flex' : 'none';
+    if (visible) {
+      if (dash) dash.style.display = 'none';
+      if (comp) comp.style.display = 'none';
+    } else {
+      if (dash) dash.style.display = '';
+      if (comp) comp.style.display = '';
+    }
   }
 
   async initSupabaseSync() {
     if (!window.RaigonSupabase) return;
-    await this.syncFromSupabase();
+    try {
+      await this.syncFromSupabase();
+    } finally {
+      this.isInitialLoading = false;
+      this.setSyncLoaderVisible(false);
+      this.renderCurrentView();
+    }
   }
 
   async syncFromSupabase() {
@@ -28,7 +53,9 @@ class AppManager {
     if (window.RaigonStorage) {
       window.RaigonStorage.syncAllStoresFromSupabase();
     }
-    this.renderCurrentView();
+    if (!this.isInitialLoading) {
+      this.renderCurrentView();
+    }
   }
 
   async refreshFromSupabase() {
