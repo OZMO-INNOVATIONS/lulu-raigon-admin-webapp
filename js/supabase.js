@@ -185,6 +185,13 @@ class RaigonSupabaseClient {
     return this.state.salesReports.filter(rep => rep.branch_id === branch.id);
   }
 
+  getBranchStoreLogo(branch) {
+    if (branch && typeof branch.store_logo === 'string' && branch.store_logo.trim()) {
+      return branch.store_logo.trim();
+    }
+    return 'assets/images/lulu_logo.png';
+  }
+
   getBranchManagerName(branch) {
     if (!branch) return '';
     if (typeof branch.store_manager === 'string' && branch.store_manager.trim()) {
@@ -260,13 +267,22 @@ class RaigonSupabaseClient {
     });
   }
 
-  async addBranch(storeName, siteCodes = [], addressKeywords = [], managerName = '') {
+  async addBranch(storeName, siteCodes = [], addressKeywords = [], managerName = '', storeLogo = '') {
     const shop = await this.ensureLuluShopAndBranches();
     const existing = this.findBranchForStore(storeName, shop.id);
     const cleanMgr = (managerName || '').trim();
+    const cleanLogo = (storeLogo && !storeLogo.includes('lulu_logo.png')) ? storeLogo : '';
     if (existing) {
+      let changed = false;
       if (cleanMgr && this.getBranchManagerName(existing) !== cleanMgr) {
         existing.store_manager = cleanMgr;
+        changed = true;
+      }
+      if (cleanLogo && existing.store_logo !== cleanLogo) {
+        existing.store_logo = cleanLogo;
+        changed = true;
+      }
+      if (changed) {
         this.saveCache();
         await this.upsert('branches', existing);
         this.notify();
@@ -284,6 +300,7 @@ class RaigonSupabaseClient {
       site_codes: siteCodes,
       address_keywords: keywords,
       store_manager: cleanMgr || null,
+      store_logo: cleanLogo || null,
       low_stock_threshold: 5,
       created_at: new Date().toISOString()
     };

@@ -133,12 +133,14 @@ class StorageManager {
     const noteText = `Synced from Supabase: ${invoices.length} invoice(s), ${salesReports.length} sales report(s).`;
 
     const branchManager = window.RaigonSupabase.getBranchManagerName(branch);
+    const branchLogo = window.RaigonSupabase.getBranchStoreLogo(branch);
 
     if (matchingIndices.length > 0) {
       const primaryIdx = matchingIndices[0];
       const primary = reports[primaryIdx];
       reports[primaryIdx] = {
         ...primary,
+        storeLogo: branchLogo || primary.storeLogo || 'assets/images/lulu_logo.png',
         managerName: branchManager || primary.managerName || '',
         stockSupplied,
         soldQty,
@@ -169,7 +171,7 @@ class StorageManager {
         id: null,
         storeName,
         storeCode: (branch.site_codes && branch.site_codes[0]) || '',
-        storeLogo: 'assets/images/lulu_logo.png',
+        storeLogo: branchLogo || 'assets/images/lulu_logo.png',
         managerName: branchManager || '',
         phone: '',
         address: '',
@@ -210,6 +212,10 @@ class StorageManager {
 
   // --- Store Summaries & Dashboard Analytics ---
   getStoreLogo(storeName) {
+    if (window.RaigonSupabase) {
+      const branch = window.RaigonSupabase.findBranchForStore(storeName);
+      if (branch && branch.store_logo) return branch.store_logo;
+    }
     const reports = this.getStoreReports();
     const match = reports.find(r => r.storeName === storeName && r.storeLogo);
     return match ? match.storeLogo : 'assets/images/lulu_logo.png';
