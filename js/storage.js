@@ -303,9 +303,8 @@ class StorageManager {
 
     let items = [];
     if (window.RaigonCompare) {
-      const compState = window.RaigonCompare.getStoreState(storeName);
       const compSummary = window.RaigonCompare.buildComparison(storeName);
-      if (compSummary.rows.length > 0 || (compState && (compState.pdfItems.length > 0 || compState.excelItems.length > 0))) {
+      if (compSummary.rows.length > 0) {
         items = compSummary.rows.map(r => ({
           code: r.code,
           name: r.name,

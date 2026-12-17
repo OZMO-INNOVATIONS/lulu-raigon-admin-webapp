@@ -3,44 +3,21 @@
    Mirrors Raigon-stocks InvoicePdfParser + SalesCsvParser + Supabase Sync
    ========================================================================== */
 
-const COMPARE_STORAGE_KEY = 'raigon_lulu_comparisons';
-
 class ReportCompareManager {
   constructor() {
     this.selectedStore = '';
-    this.stateMap = this.loadState();
     this.pendingInvoice = null;
     this.pendingSiteResolve = null;
+    try {
+      localStorage.removeItem('raigon_lulu_comparisons');
+    } catch (e) {
+      // ignore
+    }
   }
 
   selectStore(storeName) {
     this.selectedStore = storeName;
     this.renderView();
-  }
-
-  loadState() {
-    try {
-      localStorage.removeItem(COMPARE_STORAGE_KEY);
-    } catch (e) {
-      // ignore
-    }
-    return {};
-  }
-
-  saveState() {
-    // Live Supabase-only mode: do not persist comparison items to localStorage
-  }
-
-  getStoreState(storeName) {
-    if (!this.stateMap[storeName]) {
-      this.stateMap[storeName] = {
-        pdfMeta: null,
-        excelMeta: null,
-        pdfItems: [],
-        excelItems: []
-      };
-    }
-    return this.stateMap[storeName];
   }
 
   getAttachedInvoices(storeName) {
@@ -54,8 +31,6 @@ class ReportCompareManager {
   }
 
   async clearStoreComparison(storeName) {
-    delete this.stateMap[storeName];
-    this.saveState();
     if (window.RaigonSupabase) {
       await window.RaigonSupabase.clearBranchFiles(storeName);
     }
@@ -65,45 +40,6 @@ class ReportCompareManager {
     window.RaigonToast.show(`Cleared attached invoices & sales reports for ${storeName}.`, 'info');
     this.renderView();
     if (window.RaigonDashboardView) window.RaigonDashboardView.render();
-  }
-
-  // --- Sample Demo Loader tailored to the selected Lulu store ---
-  loadSampleReports(storeName) {
-    const state = this.getStoreState(storeName);
-    const shortCode = storeName.replace(/^Lulu\s+/i, '').slice(0, 3).toUpperCase();
-
-    const samplePdfItems = [
-      { code: '1912352', name: 'HW P/Frame Raigonart 20 X 30', hsn: '39211100', qty: 12, rate: 1541.00, amount: 18492.00 },
-      { code: '1912355', name: 'HW P/Frame RJ 12 X 24', hsn: '39211100', qty: 15, rate: 828.03, amount: 12420.45 },
-      { code: '2428215', name: 'HW P/Frame Raigonart 12*24 KCR', hsn: '39211100', qty: 10, rate: 760.00, amount: 7600.00 },
-      { code: '2865448', name: 'HWP/FrameRaigon18*12Leather', hsn: '39211100', qty: 18, rate: 949.55, amount: 17091.90 },
-      { code: '2011873', name: 'HW P/Frame Raigonart K/Mat 20*30', hsn: '39211100', qty: 20, rate: 991.50, amount: 19830.00 }
-    ];
-
-    const sampleExcelItems = [
-      { code: '1912352', name: 'HW P/Frame Raigonart 20 X 30', soldQty: 8, salesAmount: 12328.00 },
-      { code: '1912355', name: 'HW P/Frame RJ 12 X 24', soldQty: 12, salesAmount: 9936.36 },
-      { code: '2428215', name: 'HW P/Frame Raigonart 12*24 KCR', soldQty: 10, salesAmount: 7600.00 },
-      { code: '2865448', name: 'HWP/FrameRaigon18*12Leather', soldQty: 14, salesAmount: 13293.70 },
-      { code: '2011873', name: 'HW P/Frame Raigonart K/Mat 20*30', soldQty: 17, salesAmount: 16855.50 }
-    ];
-
-    state.pdfMeta = {
-      fileName: `Raigon_Transported_Stock_${shortCode}_Dec2026.pdf`,
-      fileSize: '248 KB',
-      uploadedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
-    state.excelMeta = {
-      fileName: `${storeName.replace(/\s+/g, '_')}_LastMonth_Sales_Dec2026.xlsx`,
-      fileSize: '42 KB',
-      uploadedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
-    state.pdfItems = samplePdfItems;
-    state.excelItems = sampleExcelItems;
-
-    this.saveState();
-    window.RaigonToast.show(`Loaded sample PDF & Excel comparison for ${storeName}!`, 'success');
-    this.renderView();
   }
 
   // =========================================================================
@@ -757,7 +693,6 @@ class ReportCompareManager {
   buildComparison(storeName) {
     const attachedInvoices = this.getAttachedInvoices(storeName);
     const attachedReports = this.getAttachedSalesReports(storeName);
-    const localState = this.getStoreState(storeName);
 
     const map = new Map();
 
@@ -929,11 +864,10 @@ class ReportCompareManager {
   // --- Render Section UI ---
   renderSection(selectedStore) {
     const safeStore = selectedStore.replace(/'/g, "\\'");
-    const state = this.getStoreState(selectedStore);
     const summary = this.buildComparison(selectedStore);
     const { attachedInvoices, attachedReports } = summary;
-    const hasInvoices = attachedInvoices.length > 0 || Boolean(state.pdfMeta);
-    const hasReports = attachedReports.length > 0 || Boolean(state.excelMeta);
+    const hasInvoices = attachedInvoices.length > 0;
+    const hasReports = attachedReports.length > 0;
     const hasData = summary.rows.length > 0;
     const visibleRows = summary.rows;
 
@@ -949,9 +883,6 @@ class ReportCompareManager {
           </div>
 
           <div class="compare-header-actions">
-            <button type="button" class="btn btn-secondary btn-sm" onclick="window.RaigonCompare.loadSampleReports('${safeStore}')">
-              <i class="fa-solid fa-wand-magic-sparkles"></i> Load Demo PDF &amp; Excel
-            </button>
             ${hasData ? `
               <button type="button" class="btn btn-secondary btn-sm" onclick="window.RaigonCompare.exportComparisonCSV('${safeStore}')">
                 <i class="fa-solid fa-file-export"></i> Export CSV
@@ -977,13 +908,11 @@ class ReportCompareManager {
             <div class="compare-upload-info">
               <div class="compare-upload-badge-row">
                 <span class="compare-source-tag tag-pdf">RAIGON DISPATCH</span>
-                ${hasInvoices ? `<span class="compare-status-tag ok"><i class="fa-solid fa-circle-check"></i> ${attachedInvoices.length > 0 ? `${attachedInvoices.length} Invoice(s)` : 'Loaded'}</span>` : ''}
+                ${hasInvoices ? `<span class="compare-status-tag ok"><i class="fa-solid fa-circle-check"></i> ${attachedInvoices.length} Invoice(s)</span>` : ''}
               </div>
               <h4 class="compare-upload-title">Raigon Invoice (PDF)</h4>
               ${attachedInvoices.length > 0 ? `
                 <p class="compare-file-meta"><strong>${attachedInvoices.length} attached</strong> • ${summary.totalSent} pcs total dispatched</p>
-              ` : state.pdfMeta ? `
-                <p class="compare-file-meta"><strong>${state.pdfMeta.fileName}</strong> • ${state.pdfMeta.fileSize} • ${state.pdfItems.length} items (${summary.totalSent} Sent)</p>
               ` : `
                 <p class="compare-upload-desc">Drag &amp; drop or click to attach dispatch invoice (.pdf)</p>
               `}
@@ -1008,13 +937,11 @@ class ReportCompareManager {
             <div class="compare-upload-info">
               <div class="compare-upload-badge-row">
                 <span class="compare-source-tag tag-excel">LULU MALL REPORT</span>
-                ${hasReports ? `<span class="compare-status-tag ok"><i class="fa-solid fa-circle-check"></i> ${attachedReports.length > 0 ? `${attachedReports.length} Report(s)` : 'Loaded'}</span>` : ''}
+                ${hasReports ? `<span class="compare-status-tag ok"><i class="fa-solid fa-circle-check"></i> ${attachedReports.length} Report(s)</span>` : ''}
               </div>
               <h4 class="compare-upload-title">Lulu Sales Report (Excel / CSV)</h4>
               ${attachedReports.length > 0 ? `
                 <p class="compare-file-meta"><strong>${attachedReports.length} attached</strong> • ${summary.totalSold} pcs total sold</p>
-              ` : state.excelMeta ? `
-                <p class="compare-file-meta"><strong>${state.excelMeta.fileName}</strong> • ${state.excelMeta.fileSize} • ${state.excelItems.length} rows (${summary.totalSold} Sold)</p>
               ` : `
                 <p class="compare-upload-desc">Drag &amp; drop or click to attach Excel / CSV (.xlsx, .xls, .csv)</p>
               `}
@@ -1181,7 +1108,7 @@ class ReportCompareManager {
       })() : `
           <div class="compare-empty-state">
             <i class="fa-solid fa-scale-balanced"></i>
-            <p>Attach <strong>Raigon Invoice PDF</strong> and <strong>Lulu Sales Excel / CSV</strong> above—or click <strong>Load Demo PDF &amp; Excel</strong> to preview the comparison.</p>
+            <p>Attach <strong>Raigon Invoice PDF</strong> and <strong>Lulu Sales Excel / CSV</strong> above to view the stock &amp; sales comparison.</p>
           </div>
         `}
       </section>
