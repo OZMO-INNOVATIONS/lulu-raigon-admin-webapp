@@ -115,9 +115,11 @@ class StorageManager {
 
   syncStoreFromSupabase(storeName) {
     if (!window.RaigonSupabase || !window.RaigonCompare) return;
+    const branch = window.RaigonSupabase.findBranchForStore(storeName);
+    if (!branch) return;
+
     const invoices = window.RaigonSupabase.getInvoicesForStore(storeName);
     const salesReports = window.RaigonSupabase.getSalesReportsForStore(storeName);
-    if (invoices.length === 0 && salesReports.length === 0) return;
 
     const summary = window.RaigonCompare.buildComparison(storeName);
     const stockSupplied = summary.totalSent;
@@ -126,7 +128,7 @@ class StorageManager {
     const totalAmount = Math.round(summary.totalSales);
     const stockStatus = balanceStock === 0 && stockSupplied > 0
       ? 'Restock Needed'
-      : (balanceStock <= 5 ? 'Low Stock' : 'In Stock');
+      : (stockSupplied > 0 && balanceStock <= 5 ? 'Low Stock' : 'In Stock');
 
     const reports = this.getStoreReports();
     const matchingIndices = [];
@@ -145,12 +147,13 @@ class StorageManager {
         stockSupplied,
         soldQty,
         balanceStock,
-        totalAmount: totalAmount > 0 ? totalAmount : (Number(primary.totalAmount) || 0),
+        totalAmount,
+        advancePaid: totalAmount,
+        balanceAmount: 0,
         stockStatus,
         reportDate: todayStr,
         notes: noteText
       };
-      // Zero out secondary demo rows for the same store so store summary totals match Supabase exactly
       for (let i = 1; i < matchingIndices.length; i++) {
         const secIdx = matchingIndices[i];
         reports[secIdx] = {
@@ -169,7 +172,7 @@ class StorageManager {
       this.saveStoreReport({
         id: null,
         storeName,
-        storeCode: '',
+        storeCode: (branch.site_codes && branch.site_codes[0]) || '',
         storeLogo: 'assets/images/lulu_logo.png',
         managerName: 'Store Team',
         phone: '',
@@ -190,10 +193,21 @@ class StorageManager {
   }
 
   syncAllStoresFromSupabase() {
-    if (!window.RaigonSupabase) return;
+    if (!window.RaigonSupabase || !window.RaigonSupabase.lastSyncAt) return;
     const branches = window.RaigonSupabase.getBranchesForLulu();
-    branches.forEach(b => {
-      const storeName = window.RaigonSupabase.getStoreDisplayName(b);
+    const activeStoreNames = new Set(
+      branches.map(b => window.RaigonSupabase.getStoreDisplayName(b))
+    );
+
+    // Remove local store rows that were deleted from Supabase
+    const currentReports = this.getStoreReports();
+    const filtered = currentReports.filter(r => activeStoreNames.has(r.storeName));
+    if (filtered.length !== currentReports.length) {
+      localStorage.setItem(STORAGE_KEYS.STORES, JSON.stringify(filtered));
+    }
+
+    // Sync every active Supabase branch into local store reports
+    activeStoreNames.forEach(storeName => {
       this.syncStoreFromSupabase(storeName);
     });
   }

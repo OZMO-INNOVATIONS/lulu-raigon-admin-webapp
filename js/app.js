@@ -19,6 +19,19 @@ class AppManager {
 
   async initSupabaseSync() {
     if (!window.RaigonSupabase) return;
+    await this.syncFromSupabase();
+
+    // Re-sync automatically when tab regains focus or every 10s so friend's changes appear live
+    window.addEventListener('focus', () => this.syncFromSupabase());
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') this.syncFromSupabase();
+    });
+    setInterval(() => this.syncFromSupabase(), 10000);
+  }
+
+  async syncFromSupabase() {
+    if (!window.RaigonSupabase || window.RaigonSupabase.syncing) return;
+    if (document.querySelector('.modal-overlay.active')) return;
     await window.RaigonSupabase.loadAll();
     if (window.RaigonStorage) {
       window.RaigonStorage.syncAllStoresFromSupabase();

@@ -340,6 +340,29 @@ class RaigonSupabaseClient {
     ]);
     this.notify();
   }
+
+  async deleteBranchByStore(storeName) {
+    const branch = this.findBranchForStore(storeName);
+    if (!branch) return;
+
+    const invIds = this.state.invoices.filter(i => i.branch_id === branch.id).map(i => i.id);
+    const repIds = this.state.salesReports.filter(r => r.branch_id === branch.id).map(r => r.id);
+    const adjIds = this.state.adjustments.filter(a => a.branch_id === branch.id).map(a => a.id);
+
+    this.state.invoices = this.state.invoices.filter(i => i.branch_id !== branch.id);
+    this.state.salesReports = this.state.salesReports.filter(r => r.branch_id !== branch.id);
+    this.state.adjustments = this.state.adjustments.filter(a => a.branch_id !== branch.id);
+    this.state.branches = this.state.branches.filter(b => b.id !== branch.id);
+    this.saveCache();
+
+    await Promise.all([
+      ...invIds.map(id => this.deleteRow('invoices', id).catch(() => {})),
+      ...repIds.map(id => this.deleteRow('sales_reports', id).catch(() => {})),
+      ...adjIds.map(id => this.deleteRow('adjustments', id).catch(() => {}))
+    ]);
+    await this.deleteRow('branches', branch.id).catch(() => {});
+    this.notify();
+  }
 }
 
 window.RaigonSupabase = new RaigonSupabaseClient();

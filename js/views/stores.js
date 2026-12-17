@@ -128,11 +128,14 @@ class StoresView {
       message: `Are you sure you want to delete "${storeName}" (${id})?`,
       confirmText: 'Delete',
       confirmClass: 'btn-danger',
-      onConfirm: () => {
+      onConfirm: async () => {
         window.RaigonStorage.deleteStoreReport(id);
+        const remaining = window.RaigonStorage.getStoreReports().some(r => r.storeName === storeName);
+        if (!remaining && window.RaigonSupabase) {
+          await window.RaigonSupabase.deleteBranchByStore(storeName).catch(err => console.warn('Supabase deleteBranch:', err));
+        }
         window.RaigonToast.show(`${storeName} (${id}) deleted.`, 'warning');
         if (window.RaigonDashboardView) {
-          const remaining = window.RaigonStorage.getStoreReports().some(r => r.storeName === storeName);
           if (!remaining && window.RaigonDashboardView.selectedStore === storeName) {
             window.RaigonDashboardView.selectedStore = '';
           }
@@ -148,8 +151,11 @@ class StoresView {
       message: `Are you sure you want to delete "${storeName}" and all its reports?`,
       confirmText: 'Delete Store',
       confirmClass: 'btn-danger',
-      onConfirm: () => {
+      onConfirm: async () => {
         window.RaigonStorage.deleteStoreByName(storeName);
+        if (window.RaigonSupabase) {
+          await window.RaigonSupabase.deleteBranchByStore(storeName).catch(err => console.warn('Supabase deleteBranchByStore:', err));
+        }
         window.RaigonToast.show(`Store "${storeName}" deleted.`, 'warning');
         if (window.RaigonDashboardView) {
           if (window.RaigonDashboardView.selectedStore === storeName) {
