@@ -3621,12 +3621,10 @@ select.status-select-badge[data-vuexy-select2-init="true"] {
    ========================================================================== */
 .raigon-sync-loader {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 360px;
-  gap: 14px;
-  padding: 48px 20px;
+  min-height: calc(100vh - 140px);
+  width: 100%;
 }
 
 .raigon-sync-spinner {
