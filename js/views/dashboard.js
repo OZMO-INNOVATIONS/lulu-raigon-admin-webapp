@@ -165,9 +165,10 @@ class DashboardView {
         </div>
       </div>
 
-      <!-- Kerala Lulu Mall Store Summary Cards -->
-      <div class="metrics-grid">
-        ${stats.storeSummaries.map((store, idx) => {
+      <!-- Kerala Lulu Mall Store Summary Cards (Scrollable) + Pinned Total Store -->
+      <div class="metrics-layout">
+        <div class="metrics-stores-scroll">
+          ${stats.storeSummaries.map((store, idx) => {
       const theme = this.getCardTheme(idx);
       const isSelected = this.selectedStore === store.storeName;
       const series = this.getStoreSeries(store, reports, idx);
@@ -209,8 +210,10 @@ class DashboardView {
             </div>
           `;
     }).join('')}
+        </div>
 
-        <!-- Overall Total Revenue & Stock Card -->
+        <!-- Overall Total Revenue & Stock Card (Pinned) -->
+        <div class="metrics-total-pinned">
         ${(() => {
         const totalTheme = {
           stroke: '#F8CE52',
@@ -258,6 +261,7 @@ class DashboardView {
             </div>
           `;
       })()}
+        </div>
       </div>
 
       <!-- Bottom Store Sales & Stock Analysis Table -->

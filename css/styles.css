@@ -3657,3 +3657,61 @@ html.raigon-authed #loginView {
 html.raigon-authed #appContainer {
   display: flex !important;
 }
+
+/* Scrollable Store Cards + Pinned Total Store Card */
+.metrics-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(220px, 1fr);
+  gap: 20px;
+  align-items: stretch;
+  margin-bottom: 24px;
+}
+
+.metrics-stores-scroll {
+  display: flex;
+  gap: 20px;
+  overflow-x: auto;
+  overflow-y: visible;
+  scroll-snap-type: x proximity;
+  padding: 4px 2px 10px;
+  margin: -4px -2px -10px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(200, 157, 60, 0.35) transparent;
+}
+
+.metrics-stores-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+
+.metrics-stores-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.metrics-stores-scroll::-webkit-scrollbar-thumb {
+  background: rgba(200, 157, 60, 0.35);
+  border-radius: 999px;
+}
+
+.metrics-stores-scroll .metric-card {
+  flex: 1 0 calc((100% - 60px) / 4);
+  min-width: 210px;
+  scroll-snap-align: start;
+}
+
+.metrics-total-pinned {
+  display: flex;
+}
+
+.metrics-total-pinned .metric-card-hero {
+  width: 100%;
+}
+
+@media (max-width: 1024px) {
+  .metrics-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .metrics-stores-scroll .metric-card {
+    flex: 0 0 240px;
+  }
+}
