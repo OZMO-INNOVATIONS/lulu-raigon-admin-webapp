@@ -24,6 +24,31 @@ class DashboardView {
     this.render();
   }
 
+  scrollStores(direction) {
+    const track = document.getElementById('metricsStoresScroll');
+    if (!track) return;
+    const firstCard = track.querySelector('.metric-card');
+    const step = firstCard ? firstCard.getBoundingClientRect().width + 20 : 260;
+    track.scrollBy({ left: direction * step, behavior: 'smooth' });
+  }
+
+  updateStoreScrollArrows() {
+    const track = document.getElementById('metricsStoresScroll');
+    const prevBtn = document.getElementById('metricsScrollPrev');
+    const nextBtn = document.getElementById('metricsScrollNext');
+    if (!track || !prevBtn || !nextBtn) return;
+
+    const hasOverflow = track.scrollWidth > track.clientWidth + 4;
+    if (!hasOverflow) {
+      prevBtn.classList.add('is-hidden');
+      nextBtn.classList.add('is-hidden');
+      return;
+    }
+
+    prevBtn.classList.toggle('is-hidden', track.scrollLeft <= 4);
+    nextBtn.classList.toggle('is-hidden', track.scrollLeft + track.clientWidth >= track.scrollWidth - 4);
+  }
+
   getCardTheme(index) {
     const themes = [
       { card: 'metric-card-primary', iconBox: 'icon-primary', trend: 'trend-primary', pill: 'pill-primary', icon: 'fa-store', stroke: '#EAB308', fillTop: 'rgba(248, 206, 82, 0.38)', fillBottom: 'rgba(248, 206, 82, 0.02)' },
@@ -167,8 +192,13 @@ class DashboardView {
 
       <!-- Kerala Lulu Mall Store Summary Cards (Scrollable) + Pinned Total Store -->
       <div class="metrics-layout">
-        <div class="metrics-stores-scroll">
-          ${stats.storeSummaries.map((store, idx) => {
+        <div class="metrics-stores-scroll-wrap">
+          <button type="button" id="metricsScrollPrev" class="metrics-scroll-arrow prev is-hidden"
+            onclick="window.RaigonDashboardView.scrollStores(-1)" aria-label="Scroll stores left" title="Previous stores">
+            <i class="fa-solid fa-chevron-left"></i>
+          </button>
+          <div class="metrics-stores-scroll" id="metricsStoresScroll" onscroll="window.RaigonDashboardView.updateStoreScrollArrows()">
+            ${stats.storeSummaries.map((store, idx) => {
       const theme = this.getCardTheme(idx);
       const isSelected = this.selectedStore === store.storeName;
       const series = this.getStoreSeries(store, reports, idx);
@@ -210,6 +240,11 @@ class DashboardView {
             </div>
           `;
     }).join('')}
+          </div>
+          <button type="button" id="metricsScrollNext" class="metrics-scroll-arrow next is-hidden"
+            onclick="window.RaigonDashboardView.scrollStores(1)" aria-label="Scroll stores right" title="More stores">
+            <i class="fa-solid fa-chevron-right"></i>
+          </button>
         </div>
 
         <!-- Overall Total Revenue & Stock Card (Pinned) -->
@@ -376,6 +411,12 @@ class DashboardView {
 
       ${this.renderSelectedStoreInsights()}
     `;
+
+    requestAnimationFrame(() => this.updateStoreScrollArrows());
+    if (!this._resizeBound) {
+      this._resizeBound = true;
+      window.addEventListener('resize', () => this.updateStoreScrollArrows());
+    }
   }
 
   renderSelectedStoreInsights() {
