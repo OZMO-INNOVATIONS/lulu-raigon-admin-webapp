@@ -113,6 +113,9 @@ class StoresView {
     };
 
     const saved = window.RaigonStorage.saveStoreReport(reportData);
+    if (window.RaigonSupabase) {
+      window.RaigonSupabase.addBranch(storeName).catch(err => console.warn('Supabase addBranch:', err));
+    }
     window.RaigonToast.show(`${saved.storeName} card added (${saved.id})!`, 'success');
     window.RaigonModal.close('storeModal');
 

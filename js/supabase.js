@@ -1,0 +1,345 @@
+/* ==========================================================================
+   Raigon Arts Management System - Supabase Sync Layer (Shared with Raigon-stocks)
+   ========================================================================== */
+
+const SUPABASE_URL = 'https://gijfnqtxvtvjuddisosu.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_FgCB558lHgvy5fKBwljzxA_bmOjB8MO';
+const SUPABASE_CACHE_KEY = 'raigon_lulu_supabase_cache_v1';
+
+class RaigonSupabaseClient {
+  constructor() {
+    this.url = SUPABASE_URL;
+    this.key = SUPABASE_ANON_KEY;
+    this.state = this.loadCache();
+    this.syncing = false;
+    this.lastSyncAt = null;
+    this.lastError = null;
+    this.listeners = [];
+  }
+
+  onChange(fn) {
+    if (typeof fn === 'function') this.listeners.push(fn);
+  }
+
+  notify() {
+    this.listeners.forEach(fn => {
+      try { fn(this.state); } catch (e) { console.warn('Supabase listener error:', e); }
+    });
+  }
+
+  loadCache() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(SUPABASE_CACHE_KEY));
+      if (parsed && typeof parsed === 'object') {
+        return {
+          shops: Array.isArray(parsed.shops) ? parsed.shops : [],
+          branches: Array.isArray(parsed.branches) ? parsed.branches : [],
+          invoices: Array.isArray(parsed.invoices) ? parsed.invoices : [],
+          salesReports: Array.isArray(parsed.salesReports) ? parsed.salesReports : [],
+          adjustments: Array.isArray(parsed.adjustments) ? parsed.adjustments : []
+        };
+      }
+    } catch (e) {
+      console.warn('Could not read Supabase cache:', e);
+    }
+    return { shops: [], branches: [], invoices: [], salesReports: [], adjustments: [] };
+  }
+
+  saveCache() {
+    try {
+      localStorage.setItem(SUPABASE_CACHE_KEY, JSON.stringify(this.state));
+    } catch (e) {
+      console.warn('Could not save Supabase cache:', e);
+    }
+  }
+
+  async request(path, options = {}) {
+    const headers = {
+      apikey: this.key,
+      Authorization: `Bearer ${this.key}`,
+      'Content-Type': 'application/json',
+      ...(options.headers || {})
+    };
+    const res = await fetch(`${this.url}/rest/v1/${path}`, {
+      ...options,
+      headers
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => res.statusText);
+      throw new Error(`Supabase ${res.status}: ${errText}`);
+    }
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  }
+
+  async loadAll() {
+    this.syncing = true;
+    this.lastError = null;
+    try {
+      const [shops, branches, invoices, salesReports, adjustments] = await Promise.all([
+        this.request('shops?select=*&order=created_at.asc'),
+        this.request('branches?select=*&order=created_at.asc'),
+        this.request('invoices?select=*&order=uploaded_at.desc'),
+        this.request('sales_reports?select=*&order=uploaded_at.desc'),
+        this.request('adjustments?select=*&order=created_at.desc')
+      ]);
+
+      this.state = {
+        shops: shops || [],
+        branches: branches || [],
+        invoices: invoices || [],
+        salesReports: salesReports || [],
+        adjustments: adjustments || []
+      };
+
+      this.saveCache();
+      this.lastSyncAt = new Date();
+      this.notify();
+      return this.state;
+    } catch (err) {
+      this.lastError = err.message || String(err);
+      console.warn('Supabase loadAll failed, using local cache:', err);
+      return this.state;
+    } finally {
+      this.syncing = false;
+    }
+  }
+
+  getLuluShop() {
+    return (
+      this.state.shops.find(s => (s.name || '').trim().toLowerCase() === 'lulu') ||
+      this.state.shops.find(s => (s.name || '').trim().toLowerCase().includes('lulu')) ||
+      null
+    );
+  }
+
+  async ensureLuluShopAndBranches() {
+    let shop = this.getLuluShop();
+    if (!shop) {
+      shop = {
+        id: `shop_${Date.now()}000`,
+        name: 'Lulu',
+        created_at: new Date().toISOString()
+      };
+      await this.upsert('shops', shop);
+      this.state.shops.push(shop);
+    }
+
+    const defaultStores = [
+      { name: 'Lulu Trivandrum', keywords: ['trivandrum', 'thiruvananthapuram', 'akkulam', 'tvm'] },
+      { name: 'Lulu Kochi', keywords: ['kochi', 'edappally', 'ernakulam', 'cok'] },
+      { name: 'Lulu Kottayam', keywords: ['kottayam', 'kanjikuzhy', 'ktm'] },
+      { name: 'Lulu Kozhikode', keywords: ['kozhikode', 'calicut', 'mankavu', 'ccj'] }
+    ];
+
+    for (const def of defaultStores) {
+      const exists = this.findBranchForStore(def.name, shop.id);
+      if (!exists) {
+        const newBranch = {
+          id: `branch_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+          shop_id: shop.id,
+          name: def.name,
+          site_codes: [],
+          address_keywords: def.keywords,
+          low_stock_threshold: 5,
+          created_at: new Date().toISOString()
+        };
+        try {
+          await this.upsert('branches', newBranch);
+          this.state.branches.push(newBranch);
+        } catch (e) {
+          console.warn('Could not seed branch:', def.name, e);
+        }
+      }
+    }
+    return shop;
+  }
+
+  normalizeStoreName(name) {
+    return (name || '').trim().toLowerCase().replace(/^lulu\s+/i, '').replace(/[^a-z0-9]/g, '');
+  }
+
+  findBranchForStore(storeName, shopId = null) {
+    const shop = shopId ? { id: shopId } : this.getLuluShop();
+    if (!shop) return null;
+    const branches = this.state.branches.filter(b => b.shop_id === shop.id);
+    const targetExact = (storeName || '').trim().toLowerCase();
+    const targetShort = this.normalizeStoreName(storeName);
+
+    return (
+      branches.find(b => (b.name || '').trim().toLowerCase() === targetExact) ||
+      branches.find(b => this.normalizeStoreName(b.name) === targetShort) ||
+      null
+    );
+  }
+
+  getStoreDisplayName(branch) {
+    if (!branch) return 'Lulu Store';
+    const raw = (branch.name || '').trim();
+    if (/^lulu\s+/i.test(raw)) return raw;
+    return `Lulu ${raw}`;
+  }
+
+  getBranchesForLulu() {
+    const shop = this.getLuluShop();
+    if (!shop) return [];
+    return this.state.branches.filter(b => b.shop_id === shop.id);
+  }
+
+  getInvoicesForStore(storeName) {
+    const branch = this.findBranchForStore(storeName);
+    if (!branch) return [];
+    return this.state.invoices.filter(inv => inv.branch_id === branch.id);
+  }
+
+  getSalesReportsForStore(storeName) {
+    const branch = this.findBranchForStore(storeName);
+    if (!branch) return [];
+    return this.state.salesReports.filter(rep => rep.branch_id === branch.id);
+  }
+
+  matchBranchByConsignee(consigneeText) {
+    const text = (consigneeText || '').toLowerCase();
+    if (!text) return null;
+    const branches = this.getBranchesForLulu();
+    for (const b of branches) {
+      const keywords = Array.isArray(b.address_keywords) ? b.address_keywords : [];
+      if (keywords.some(kw => kw && text.includes(kw.toLowerCase()))) {
+        return b;
+      }
+      const shortName = this.normalizeStoreName(b.name);
+      if (shortName && text.includes(shortName)) {
+        return b;
+      }
+    }
+    return null;
+  }
+
+  findBranchBySiteCode(siteCode) {
+    const norm = (siteCode || '').trim().toLowerCase();
+    if (!norm) return null;
+    const branches = this.getBranchesForLulu();
+    return (
+      branches.find(b =>
+        Array.isArray(b.site_codes) &&
+        b.site_codes.some(c => String(c).trim().toLowerCase() === norm)
+      ) || null
+    );
+  }
+
+  isDuplicateInvoice(invoiceNumber) {
+    const shop = this.getLuluShop();
+    const norm = (invoiceNumber || '').trim().toLowerCase();
+    if (!shop || !norm) return false;
+    return this.state.invoices.some(
+      inv => inv.shop_id === shop.id && (inv.invoice_number || '').trim().toLowerCase() === norm
+    );
+  }
+
+  isDuplicateReport(branchId, fileHash) {
+    if (!branchId || !fileHash) return false;
+    return this.state.salesReports.some(
+      rep => rep.branch_id === branchId && rep.file_hash === fileHash
+    );
+  }
+
+  async upsert(table, row) {
+    return this.request(`${table}?on_conflict=id`, {
+      method: 'POST',
+      headers: {
+        Prefer: 'resolution=merge-duplicates,return=representation'
+      },
+      body: JSON.stringify(row)
+    });
+  }
+
+  async deleteRow(table, id) {
+    return this.request(`${table}?id=eq.${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+  }
+
+  async addBranch(storeName, siteCodes = [], addressKeywords = []) {
+    const shop = await this.ensureLuluShopAndBranches();
+    const existing = this.findBranchForStore(storeName, shop.id);
+    if (existing) return existing;
+
+    const short = this.normalizeStoreName(storeName);
+    const branch = {
+      id: `branch_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      shop_id: shop.id,
+      name: storeName.trim(),
+      site_codes: siteCodes,
+      address_keywords: addressKeywords.length ? addressKeywords : (short ? [short] : []),
+      low_stock_threshold: 5,
+      created_at: new Date().toISOString()
+    };
+    this.state.branches.push(branch);
+    this.saveCache();
+    await this.upsert('branches', branch);
+    this.notify();
+    return branch;
+  }
+
+  async linkSiteCodeToBranch(branchId, siteCode) {
+    const branch = this.state.branches.find(b => b.id === branchId);
+    if (!branch || !siteCode) return;
+    const codes = Array.isArray(branch.site_codes) ? [...branch.site_codes] : [];
+    if (!codes.some(c => String(c).trim().toLowerCase() === siteCode.trim().toLowerCase())) {
+      codes.push(siteCode.trim());
+      branch.site_codes = codes;
+      this.saveCache();
+      await this.upsert('branches', branch);
+      this.notify();
+    }
+  }
+
+  async addInvoice(invoice) {
+    this.state.invoices.unshift(invoice);
+    this.saveCache();
+    await this.upsert('invoices', invoice);
+    this.notify();
+    return invoice;
+  }
+
+  async deleteInvoice(invoiceId) {
+    this.state.invoices = this.state.invoices.filter(i => i.id !== invoiceId);
+    this.saveCache();
+    await this.deleteRow('invoices', invoiceId);
+    this.notify();
+  }
+
+  async addSalesReport(report) {
+    this.state.salesReports.unshift(report);
+    this.saveCache();
+    await this.upsert('sales_reports', report);
+    this.notify();
+    return report;
+  }
+
+  async deleteSalesReport(reportId) {
+    this.state.salesReports = this.state.salesReports.filter(r => r.id !== reportId);
+    this.saveCache();
+    await this.deleteRow('sales_reports', reportId);
+    this.notify();
+  }
+
+  async clearBranchFiles(storeName) {
+    const branch = this.findBranchForStore(storeName);
+    if (!branch) return;
+    const invIds = this.state.invoices.filter(i => i.branch_id === branch.id).map(i => i.id);
+    const repIds = this.state.salesReports.filter(r => r.branch_id === branch.id).map(r => r.id);
+
+    this.state.invoices = this.state.invoices.filter(i => i.branch_id !== branch.id);
+    this.state.salesReports = this.state.salesReports.filter(r => r.branch_id !== branch.id);
+    this.saveCache();
+
+    await Promise.all([
+      ...invIds.map(id => this.deleteRow('invoices', id).catch(() => {})),
+      ...repIds.map(id => this.deleteRow('sales_reports', id).catch(() => {}))
+    ]);
+    this.notify();
+  }
+}
+
+window.RaigonSupabase = new RaigonSupabaseClient();

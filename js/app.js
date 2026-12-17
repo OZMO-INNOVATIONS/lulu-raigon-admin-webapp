@@ -14,6 +14,16 @@ class AppManager {
     this.bindGlobalEvents();
     this.renderCurrentView();
     this.applyCustomLogo();
+    this.initSupabaseSync();
+  }
+
+  async initSupabaseSync() {
+    if (!window.RaigonSupabase) return;
+    await window.RaigonSupabase.loadAll();
+    if (window.RaigonStorage) {
+      window.RaigonStorage.syncAllStoresFromSupabase();
+    }
+    this.renderCurrentView();
   }
 
   updateWelcomeGreeting() {

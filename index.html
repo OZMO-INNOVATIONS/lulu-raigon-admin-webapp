@@ -255,6 +255,98 @@
   <!-- TOAST NOTIFICATION CONTAINER -->
   <div id="toastContainer" class="toast-container"></div>
 
+  <!-- INVOICE PDF PREVIEW & CONFIRM MODAL -->
+  <div id="invoicePreviewModal" class="modal-overlay">
+    <form id="invoicePreviewForm" class="modal-card" style="max-width: 560px;"
+      onsubmit="window.RaigonCompare.confirmInvoiceModal(event)">
+      <div class="modal-header">
+        <div class="flex items-center gap-3">
+          <div class="compare-upload-icon pdf-icon" style="width: 38px; height: 38px; font-size: 16px;">
+            <i class="fa-solid fa-file-pdf"></i>
+          </div>
+          <div>
+            <h3 class="modal-title font-bold">Confirm Invoice Attachment</h3>
+            <p id="invPreviewFileMeta" class="text-xs text-muted" style="margin-top: 1px;">Review parsed invoice details</p>
+          </div>
+        </div>
+        <button type="button" class="modal-close-btn" onclick="window.RaigonModal.close('invoicePreviewModal')"><i
+            class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="col-6 form-group">
+            <label class="form-label">Invoice Number <span class="required">*</span></label>
+            <input type="text" id="invPreviewNumber" class="form-input" placeholder="e.g. B2B-1234" required>
+          </div>
+          <div class="col-6 form-group">
+            <label class="form-label">Target Lulu Store <span class="required">*</span></label>
+            <select id="invPreviewStoreSelect" class="form-select" required></select>
+          </div>
+          <div class="col-6 form-group">
+            <label class="form-label">Invoice Date</label>
+            <input type="text" id="invPreviewDate" class="form-input" readonly>
+          </div>
+          <div class="col-6 form-group">
+            <label class="form-label">PO Number</label>
+            <input type="text" id="invPreviewPo" class="form-input" readonly>
+          </div>
+          <div class="col-12 form-group">
+            <label class="form-label">Consignee</label>
+            <input type="text" id="invPreviewConsignee" class="form-input" readonly>
+          </div>
+          <div class="col-12">
+            <div id="invPreviewItemsBox" class="compare-preview-items-box"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary"
+          onclick="window.RaigonModal.close('invoicePreviewModal')">Cancel</button>
+        <button type="submit" class="btn btn-primary">
+          <i class="fa-solid fa-check"></i> Attach Invoice
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <!-- MAP UNKNOWN SITE CODE MODAL -->
+  <div id="mapSiteCodeModal" class="modal-overlay">
+    <form id="mapSiteCodeForm" class="modal-card" style="max-width: 460px;"
+      onsubmit="window.RaigonCompare.confirmSiteCodeModal(event)">
+      <div class="modal-header">
+        <div class="flex items-center gap-3">
+          <div class="compare-upload-icon excel-icon" style="width: 38px; height: 38px; font-size: 16px;">
+            <i class="fa-solid fa-file-excel"></i>
+          </div>
+          <div>
+            <h3 class="modal-title font-bold">Map Sales Site Code</h3>
+            <p class="text-xs text-muted" style="margin-top: 1px;">Link this site code to a Lulu store</p>
+          </div>
+        </div>
+        <button type="button" class="modal-close-btn" onclick="window.RaigonCompare.cancelSiteCodeModal()"><i
+            class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="col-12 form-group">
+            <p id="mapSiteCodeDesc" class="text-sm" style="margin: 0 0 8px;"></p>
+          </div>
+          <div class="col-12 form-group">
+            <label class="form-label">Select Lulu Store <span class="required">*</span></label>
+            <select id="mapSiteStoreSelect" class="form-select" required></select>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary"
+          onclick="window.RaigonCompare.cancelSiteCodeModal()">Skip Site</button>
+        <button type="submit" class="btn btn-primary">
+          <i class="fa-solid fa-link"></i> Link &amp; Attach
+        </button>
+      </div>
+    </form>
+  </div>
+
 
   <!-- ==========================================================================
        4. JAVASCRIPT MODULE SCRIPTS
@@ -263,15 +355,16 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 
-  <script src="js/storage.js?v=3"></script>
+  <script src="js/supabase.js?v=1"></script>
+  <script src="js/storage.js?v=4"></script>
   <script src="js/components/toast.js"></script>
   <script src="js/components/modal.js"></script>
   <script src="js/components/select2.js"></script>
   <script src="js/components/notifications.js"></script>
-  <script src="js/components/reportCompare.js?v=2"></script>
-  <script src="js/views/dashboard.js?v=5"></script>
-  <script src="js/views/stores.js"></script>
-  <script src="js/app.js?v=6"></script>
+  <script src="js/components/reportCompare.js?v=3"></script>
+  <script src="js/views/dashboard.js?v=6"></script>
+  <script src="js/views/stores.js?v=2"></script>
+  <script src="js/app.js?v=7"></script>
 </body>
 
 </html>
