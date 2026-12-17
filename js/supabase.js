@@ -29,28 +29,15 @@ class RaigonSupabaseClient {
 
   loadCache() {
     try {
-      const parsed = JSON.parse(localStorage.getItem(SUPABASE_CACHE_KEY));
-      if (parsed && typeof parsed === 'object') {
-        return {
-          shops: Array.isArray(parsed.shops) ? parsed.shops : [],
-          branches: Array.isArray(parsed.branches) ? parsed.branches : [],
-          invoices: Array.isArray(parsed.invoices) ? parsed.invoices : [],
-          salesReports: Array.isArray(parsed.salesReports) ? parsed.salesReports : [],
-          adjustments: Array.isArray(parsed.adjustments) ? parsed.adjustments : []
-        };
-      }
+      localStorage.removeItem(SUPABASE_CACHE_KEY);
     } catch (e) {
-      console.warn('Could not read Supabase cache:', e);
+      // ignore
     }
     return { shops: [], branches: [], invoices: [], salesReports: [], adjustments: [] };
   }
 
   saveCache() {
-    try {
-      localStorage.setItem(SUPABASE_CACHE_KEY, JSON.stringify(this.state));
-    } catch (e) {
-      console.warn('Could not save Supabase cache:', e);
-    }
+    // Live Supabase-only mode: do not persist data snapshots to localStorage
   }
 
   async request(path, options = {}) {

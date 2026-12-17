@@ -12,12 +12,16 @@ const INITIAL_STORE_REPORTS = [];
 
 class StorageManager {
   constructor() {
+    this.memoryReports = [];
     this.init();
   }
 
   init() {
-    if (!localStorage.getItem(STORAGE_KEYS.STORES)) {
-      localStorage.setItem(STORAGE_KEYS.STORES, JSON.stringify(INITIAL_STORE_REPORTS));
+    try {
+      localStorage.removeItem(STORAGE_KEYS.STORES);
+      localStorage.removeItem('raigon_lulu_store_reports');
+    } catch (e) {
+      // ignore
     }
     if (!localStorage.getItem(STORAGE_KEYS.AUTH)) {
       localStorage.setItem(STORAGE_KEYS.AUTH, JSON.stringify({ isLoggedIn: false, user: 'Admin' }));
@@ -66,14 +70,9 @@ class StorageManager {
     });
   }
 
-  // --- Store Reports CRUD ---
+  // --- Store Reports CRUD (In-memory synced from Supabase, no localStorage data) ---
   getStoreReports() {
-    try {
-      return JSON.parse(localStorage.getItem(STORAGE_KEYS.STORES)) || [];
-    } catch (e) {
-      console.error('Error loading store reports from localStorage', e);
-      return INITIAL_STORE_REPORTS;
-    }
+    return Array.isArray(this.memoryReports) ? this.memoryReports : [];
   }
 
   saveStoreReport(reportData) {
@@ -93,23 +92,17 @@ class StorageManager {
       reports.unshift(reportData);
     }
 
-    try {
-      localStorage.setItem(STORAGE_KEYS.STORES, JSON.stringify(reports));
-    } catch (e) {
-      console.error('LocalStorage save failed:', e);
-    }
+    this.memoryReports = reports;
     return reportData;
   }
 
   deleteStoreReport(id) {
-    const reports = this.getStoreReports().filter(r => r.id !== id);
-    localStorage.setItem(STORAGE_KEYS.STORES, JSON.stringify(reports));
+    this.memoryReports = this.getStoreReports().filter(r => r.id !== id);
     return true;
   }
 
   deleteStoreByName(storeName) {
-    const reports = this.getStoreReports().filter(r => r.storeName !== storeName);
-    localStorage.setItem(STORAGE_KEYS.STORES, JSON.stringify(reports));
+    this.memoryReports = this.getStoreReports().filter(r => r.storeName !== storeName);
     return true;
   }
 
@@ -167,7 +160,7 @@ class StorageManager {
           stockStatus: 'In Stock'
         };
       }
-      localStorage.setItem(STORAGE_KEYS.STORES, JSON.stringify(reports));
+      this.memoryReports = reports;
     } else {
       this.saveStoreReport({
         id: null,
@@ -203,7 +196,7 @@ class StorageManager {
     const currentReports = this.getStoreReports();
     const filtered = currentReports.filter(r => activeStoreNames.has(r.storeName));
     if (filtered.length !== currentReports.length) {
-      localStorage.setItem(STORAGE_KEYS.STORES, JSON.stringify(filtered));
+      this.memoryReports = filtered;
     }
 
     // Sync every active Supabase branch into local store reports

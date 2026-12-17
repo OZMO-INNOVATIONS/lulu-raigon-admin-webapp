@@ -20,18 +20,15 @@ class ReportCompareManager {
 
   loadState() {
     try {
-      return JSON.parse(localStorage.getItem(COMPARE_STORAGE_KEY)) || {};
+      localStorage.removeItem(COMPARE_STORAGE_KEY);
     } catch (e) {
-      return {};
+      // ignore
     }
+    return {};
   }
 
   saveState() {
-    try {
-      localStorage.setItem(COMPARE_STORAGE_KEY, JSON.stringify(this.stateMap));
-    } catch (e) {
-      console.warn('Could not persist comparison state:', e);
-    }
+    // Live Supabase-only mode: do not persist comparison items to localStorage
   }
 
   getStoreState(storeName) {
@@ -764,16 +761,14 @@ class ReportCompareManager {
 
     const map = new Map();
 
-    // Use Supabase attached invoices if present, else fallback to demo localState.pdfItems
-    const pdfSourceItems = attachedInvoices.length > 0
-      ? attachedInvoices.flatMap(inv => (inv.items || []).map(it => ({
-          code: it.article_code,
-          name: it.description,
-          hsn: it.hsn || '',
-          rate: Number(it.rate) || 0,
-          qty: Number(it.quantity) || 0
-        })))
-      : localState.pdfItems;
+    // Use only Supabase attached invoices & sales reports (no local fallback)
+    const pdfSourceItems = attachedInvoices.flatMap(inv => (inv.items || []).map(it => ({
+      code: it.article_code,
+      name: it.description,
+      hsn: it.hsn || '',
+      rate: Number(it.rate) || 0,
+      qty: Number(it.quantity) || 0
+    })));
 
     pdfSourceItems.forEach(p => {
       const key = this.normalizeKey(p.code, p.name);
@@ -797,14 +792,12 @@ class ReportCompareManager {
       row.inPdf = true;
     });
 
-    const excelSourceItems = attachedReports.length > 0
-      ? attachedReports.flatMap(rep => (rep.items || []).map(it => ({
-          code: it.article_code,
-          name: it.description,
-          soldQty: Number(it.quantity) || 0,
-          salesAmount: Number(it.sales_amount) || 0
-        })))
-      : localState.excelItems;
+    const excelSourceItems = attachedReports.flatMap(rep => (rep.items || []).map(it => ({
+      code: it.article_code,
+      name: it.description,
+      soldQty: Number(it.quantity) || 0,
+      salesAmount: Number(it.sales_amount) || 0
+    })));
 
     excelSourceItems.forEach(e => {
       const key = this.normalizeKey(e.code, e.name);
