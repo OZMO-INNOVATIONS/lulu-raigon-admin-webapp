@@ -3648,3 +3648,12 @@ select.status-select-badge[data-vuexy-select2-init="true"] {
   color: var(--text-secondary);
   margin: 0;
 }
+
+/* Prevent login screen flash on refresh when user is already authenticated */
+html.raigon-authed #loginView {
+  display: none !important;
+}
+
+html.raigon-authed #appContainer {
+  display: flex !important;
+}

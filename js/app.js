@@ -167,8 +167,10 @@ class AppManager {
     const auth = window.RaigonStorage.getAuth();
     const loginView = document.getElementById('loginView');
     const appContainer = document.getElementById('appContainer');
+    const isLoggedIn = Boolean(auth && auth.isLoggedIn);
 
-    if (auth && auth.isLoggedIn) {
+    document.documentElement.classList.toggle('raigon-authed', isLoggedIn);
+    if (isLoggedIn) {
       if (loginView) loginView.style.display = 'none';
       if (appContainer) appContainer.style.display = 'flex';
     } else {

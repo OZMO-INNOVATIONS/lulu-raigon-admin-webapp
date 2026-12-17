@@ -17,7 +17,20 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 
   <!-- Main Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=5.3">
+  <link rel="stylesheet" href="css/styles.css?v=5.4">
+  <script>
+    (function () {
+      try {
+        var auth = JSON.parse(localStorage.getItem('raigon_arts_auth') || '{}');
+        if (auth && auth.isLoggedIn) {
+          document.documentElement.classList.add('raigon-authed');
+        }
+        if (localStorage.getItem('raigon_theme') === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
 </head>
 
 <body>
