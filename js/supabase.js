@@ -186,9 +186,15 @@ class RaigonSupabaseClient {
   }
 
   getBranchManagerName(branch) {
-    if (!branch || !Array.isArray(branch.address_keywords)) return '';
-    const tag = branch.address_keywords.find(kw => typeof kw === 'string' && kw.startsWith('mgr:'));
-    return tag ? tag.slice(4).trim() : '';
+    if (!branch) return '';
+    if (typeof branch.store_manager === 'string' && branch.store_manager.trim()) {
+      return branch.store_manager.trim();
+    }
+    if (Array.isArray(branch.address_keywords)) {
+      const tag = branch.address_keywords.find(kw => typeof kw === 'string' && kw.startsWith('mgr:'));
+      if (tag) return tag.slice(4).trim();
+    }
+    return '';
   }
 
   matchBranchByConsignee(consigneeText) {
@@ -260,10 +266,7 @@ class RaigonSupabaseClient {
     const cleanMgr = (managerName || '').trim();
     if (existing) {
       if (cleanMgr && this.getBranchManagerName(existing) !== cleanMgr) {
-        const baseKeywords = Array.isArray(existing.address_keywords)
-          ? existing.address_keywords.filter(kw => typeof kw === 'string' && !kw.startsWith('mgr:'))
-          : [];
-        existing.address_keywords = [...baseKeywords, `mgr:${cleanMgr}`];
+        existing.store_manager = cleanMgr;
         this.saveCache();
         await this.upsert('branches', existing);
         this.notify();
@@ -273,9 +276,6 @@ class RaigonSupabaseClient {
 
     const short = this.normalizeStoreName(storeName);
     const keywords = addressKeywords.length ? [...addressKeywords] : (short ? [short] : []);
-    if (cleanMgr) {
-      keywords.push(`mgr:${cleanMgr}`);
-    }
 
     const branch = {
       id: `branch_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
@@ -283,6 +283,7 @@ class RaigonSupabaseClient {
       name: storeName.trim(),
       site_codes: siteCodes,
       address_keywords: keywords,
+      store_manager: cleanMgr || null,
       low_stock_threshold: 5,
       created_at: new Date().toISOString()
     };
