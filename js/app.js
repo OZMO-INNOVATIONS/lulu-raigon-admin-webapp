@@ -5,7 +5,7 @@
 class AppManager {
   constructor() {
     this.currentView = 'dashboard';
-    this.isInitialLoading = Boolean(window.RaigonSupabase);
+    this.isInitialLoading = Boolean(window.RaigonServer);
   }
 
   init() {
@@ -16,7 +16,7 @@ class AppManager {
     this.applyCustomLogo();
     if (this.isInitialLoading) {
       this.setSyncLoaderVisible(true);
-      this.initSupabaseSync();
+      this.initServerSync();
     } else {
       this.renderCurrentView();
     }
@@ -36,10 +36,10 @@ class AppManager {
     }
   }
 
-  async initSupabaseSync() {
-    if (!window.RaigonSupabase) return;
+  async initServerSync() {
+    if (!window.RaigonServer) return;
     try {
-      await this.syncFromSupabase();
+      await this.syncFromServer();
     } finally {
       this.isInitialLoading = false;
       this.setSyncLoaderVisible(false);
@@ -47,28 +47,28 @@ class AppManager {
     }
   }
 
-  async syncFromSupabase() {
-    if (!window.RaigonSupabase || window.RaigonSupabase.syncing) return;
-    await window.RaigonSupabase.loadAll();
+  async syncFromServer() {
+    if (!window.RaigonServer || window.RaigonServer.syncing) return;
+    await window.RaigonServer.loadAll();
     if (window.RaigonStorage) {
-      window.RaigonStorage.syncAllStoresFromSupabase();
+      window.RaigonStorage.syncAllStoresFromServer();
     }
     if (!this.isInitialLoading) {
       this.renderCurrentView();
     }
   }
 
-  async refreshFromSupabase() {
+  async refreshFromServer() {
     const btn = document.getElementById('syncRefreshBtn');
     const icon = btn ? btn.querySelector('i') : null;
     if (icon) icon.classList.add('fa-spin');
     try {
-      await this.syncFromSupabase();
+      await this.syncFromServer();
       if (window.RaigonToast) {
-        if (window.RaigonSupabase && window.RaigonSupabase.lastError) {
-          window.RaigonToast.show('Could not reach Supabase. Please try again.', 'error');
+        if (window.RaigonServer && window.RaigonServer.lastError) {
+          window.RaigonToast.show('Could not refresh data. Please try again.', 'error');
         } else {
-          window.RaigonToast.show('Refreshed latest data from Supabase!', 'success');
+          window.RaigonToast.show('Refreshed latest data!', 'success');
         }
       }
     } finally {

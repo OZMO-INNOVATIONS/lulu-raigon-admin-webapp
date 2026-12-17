@@ -70,7 +70,7 @@ class StorageManager {
     });
   }
 
-  // --- Store Reports CRUD (In-memory synced from Supabase, no localStorage data) ---
+  // --- Store Reports CRUD (In-memory synced from Server, no localStorage data) ---
   getStoreReports() {
     return Array.isArray(this.memoryReports) ? this.memoryReports : [];
   }
@@ -106,13 +106,13 @@ class StorageManager {
     return true;
   }
 
-  syncStoreFromSupabase(storeName) {
-    if (!window.RaigonSupabase || !window.RaigonCompare) return;
-    const branch = window.RaigonSupabase.findBranchForStore(storeName);
+  syncStoreFromServer(storeName) {
+    if (!window.RaigonServer || !window.RaigonCompare) return;
+    const branch = window.RaigonServer.findBranchForStore(storeName);
     if (!branch) return;
 
-    const invoices = window.RaigonSupabase.getInvoicesForStore(storeName);
-    const salesReports = window.RaigonSupabase.getSalesReportsForStore(storeName);
+    const invoices = window.RaigonServer.getInvoicesForStore(storeName);
+    const salesReports = window.RaigonServer.getSalesReportsForStore(storeName);
 
     const summary = window.RaigonCompare.buildComparison(storeName);
     const stockSupplied = summary.totalSent;
@@ -130,10 +130,10 @@ class StorageManager {
     });
 
     const todayStr = new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
-    const noteText = `Synced from Supabase: ${invoices.length} invoice(s), ${salesReports.length} sales report(s).`;
+    const noteText = `${invoices.length} invoice(s), ${salesReports.length} sales report(s).`;
 
-    const branchManager = window.RaigonSupabase.getBranchManagerName(branch);
-    const branchLogo = window.RaigonSupabase.getBranchStoreLogo(branch);
+    const branchManager = window.RaigonServer.getBranchManagerName(branch);
+    const branchLogo = window.RaigonServer.getBranchStoreLogo(branch);
 
     if (matchingIndices.length > 0) {
       const primaryIdx = matchingIndices[0];
@@ -190,30 +190,30 @@ class StorageManager {
     }
   }
 
-  syncAllStoresFromSupabase() {
-    if (!window.RaigonSupabase || !window.RaigonSupabase.lastSyncAt) return;
-    const branches = window.RaigonSupabase.getBranchesForLulu();
+  syncAllStoresFromServer() {
+    if (!window.RaigonServer || !window.RaigonServer.lastSyncAt) return;
+    const branches = window.RaigonServer.getBranchesForLulu();
     const activeStoreNames = new Set(
-      branches.map(b => window.RaigonSupabase.getStoreDisplayName(b))
+      branches.map(b => window.RaigonServer.getStoreDisplayName(b))
     );
 
-    // Remove local store rows that were deleted from Supabase
+    // Remove local store rows that were deleted from Server
     const currentReports = this.getStoreReports();
     const filtered = currentReports.filter(r => activeStoreNames.has(r.storeName));
     if (filtered.length !== currentReports.length) {
       this.memoryReports = filtered;
     }
 
-    // Sync every active Supabase branch into local store reports
+    // Sync every active Server branch into local store reports
     activeStoreNames.forEach(storeName => {
-      this.syncStoreFromSupabase(storeName);
+      this.syncStoreFromServer(storeName);
     });
   }
 
   // --- Store Summaries & Dashboard Analytics ---
   getStoreLogo(storeName) {
-    if (window.RaigonSupabase) {
-      const branch = window.RaigonSupabase.findBranchForStore(storeName);
+    if (window.RaigonServer) {
+      const branch = window.RaigonServer.findBranchForStore(storeName);
       if (branch && branch.store_logo) return branch.store_logo;
     }
     const reports = this.getStoreReports();

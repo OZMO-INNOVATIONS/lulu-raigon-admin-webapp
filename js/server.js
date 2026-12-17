@@ -1,15 +1,15 @@
 /* ==========================================================================
-   Raigon Arts Management System - Supabase Sync Layer (Shared with Raigon-stocks)
+   Raigon Arts Management System - Server Sync Layer (Shared with Raigon-stocks)
    ========================================================================== */
 
-const SUPABASE_URL = 'https://gijfnqtxvtvjuddisosu.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_FgCB558lHgvy5fKBwljzxA_bmOjB8MO';
-const SUPABASE_CACHE_KEY = 'raigon_lulu_supabase_cache_v1';
+const SERVER_URL = 'https://gijfnqtxvtvjuddisosu.supabase.co';
+const SERVER_ANON_KEY = 'sb_publishable_FgCB558lHgvy5fKBwljzxA_bmOjB8MO';
+const SERVER_CACHE_KEY = 'raigon_lulu_server_cache_v1';
 
-class RaigonSupabaseClient {
+class RaigonServerClient {
   constructor() {
-    this.url = SUPABASE_URL;
-    this.key = SUPABASE_ANON_KEY;
+    this.url = SERVER_URL;
+    this.key = SERVER_ANON_KEY;
     this.state = this.loadCache();
     this.syncing = false;
     this.lastSyncAt = null;
@@ -23,13 +23,13 @@ class RaigonSupabaseClient {
 
   notify() {
     this.listeners.forEach(fn => {
-      try { fn(this.state); } catch (e) { console.warn('Supabase listener error:', e); }
+      try { fn(this.state); } catch (e) { console.warn('Server listener error:', e); }
     });
   }
 
   loadCache() {
     try {
-      localStorage.removeItem(SUPABASE_CACHE_KEY);
+      localStorage.removeItem(SERVER_CACHE_KEY);
     } catch (e) {
       // ignore
     }
@@ -37,7 +37,7 @@ class RaigonSupabaseClient {
   }
 
   saveCache() {
-    // Live Supabase-only mode: do not persist data snapshots to localStorage
+    // Live Server-only mode: do not persist data snapshots to localStorage
   }
 
   async request(path, options = {}) {
@@ -53,7 +53,7 @@ class RaigonSupabaseClient {
     });
     if (!res.ok) {
       const errText = await res.text().catch(() => res.statusText);
-      throw new Error(`Supabase ${res.status}: ${errText}`);
+      throw new Error(`Server ${res.status}: ${errText}`);
     }
     const text = await res.text();
     return text ? JSON.parse(text) : null;
@@ -85,7 +85,7 @@ class RaigonSupabaseClient {
       return this.state;
     } catch (err) {
       this.lastError = err.message || String(err);
-      console.warn('Supabase loadAll failed, using local cache:', err);
+      console.warn('Server loadAll failed, using local cache:', err);
       return this.state;
     } finally {
       this.syncing = false;
@@ -395,4 +395,4 @@ class RaigonSupabaseClient {
   }
 }
 
-window.RaigonSupabase = new RaigonSupabaseClient();
+window.RaigonServer = new RaigonServerClient();

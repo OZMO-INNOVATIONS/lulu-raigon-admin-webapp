@@ -113,10 +113,10 @@ class StoresView {
     };
 
     const saved = window.RaigonStorage.saveStoreReport(reportData);
-    if (window.RaigonSupabase) {
-      window.RaigonSupabase
+    if (window.RaigonServer) {
+      window.RaigonServer
         .addBranch(storeName, [], [], managerName, this.selectedStoreLogo)
-        .catch(err => console.warn('Supabase addBranch:', err));
+        .catch(err => console.warn('Server addBranch:', err));
     }
     window.RaigonToast.show(`${saved.storeName} card added (${saved.id})!`, 'success');
     window.RaigonModal.close('storeModal');
@@ -133,8 +133,8 @@ class StoresView {
       onConfirm: async () => {
         window.RaigonStorage.deleteStoreReport(id);
         const remaining = window.RaigonStorage.getStoreReports().some(r => r.storeName === storeName);
-        if (!remaining && window.RaigonSupabase) {
-          await window.RaigonSupabase.deleteBranchByStore(storeName).catch(err => console.warn('Supabase deleteBranch:', err));
+        if (!remaining && window.RaigonServer) {
+          await window.RaigonServer.deleteBranchByStore(storeName).catch(err => console.warn('Server deleteBranch:', err));
         }
         window.RaigonToast.show(`${storeName} (${id}) deleted.`, 'warning');
         if (window.RaigonDashboardView) {
@@ -155,8 +155,8 @@ class StoresView {
       confirmClass: 'btn-danger',
       onConfirm: async () => {
         window.RaigonStorage.deleteStoreByName(storeName);
-        if (window.RaigonSupabase) {
-          await window.RaigonSupabase.deleteBranchByStore(storeName).catch(err => console.warn('Supabase deleteBranchByStore:', err));
+        if (window.RaigonServer) {
+          await window.RaigonServer.deleteBranchByStore(storeName).catch(err => console.warn('Server deleteBranchByStore:', err));
         }
         window.RaigonToast.show(`Store "${storeName}" deleted.`, 'warning');
         if (window.RaigonDashboardView) {

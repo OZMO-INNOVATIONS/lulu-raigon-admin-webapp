@@ -1,6 +1,6 @@
 /* ==========================================================================
    Raigon Arts Management System - PDF vs Excel Stock & Sales Compare Module
-   Mirrors Raigon-stocks InvoicePdfParser + SalesCsvParser + Supabase Sync
+   Mirrors Raigon-stocks InvoicePdfParser + SalesCsvParser + Server Sync
    ========================================================================== */
 
 class ReportCompareManager {
@@ -21,21 +21,21 @@ class ReportCompareManager {
   }
 
   getAttachedInvoices(storeName) {
-    if (!window.RaigonSupabase) return [];
-    return window.RaigonSupabase.getInvoicesForStore(storeName);
+    if (!window.RaigonServer) return [];
+    return window.RaigonServer.getInvoicesForStore(storeName);
   }
 
   getAttachedSalesReports(storeName) {
-    if (!window.RaigonSupabase) return [];
-    return window.RaigonSupabase.getSalesReportsForStore(storeName);
+    if (!window.RaigonServer) return [];
+    return window.RaigonServer.getSalesReportsForStore(storeName);
   }
 
   async clearStoreComparison(storeName) {
-    if (window.RaigonSupabase) {
-      await window.RaigonSupabase.clearBranchFiles(storeName);
+    if (window.RaigonServer) {
+      await window.RaigonServer.clearBranchFiles(storeName);
     }
     if (window.RaigonStorage) {
-      window.RaigonStorage.syncStoreFromSupabase(storeName);
+      window.RaigonStorage.syncStoreFromServer(storeName);
     }
     window.RaigonToast.show(`Cleared attached invoices & sales reports for ${storeName}.`, 'info');
     this.renderView();
@@ -213,10 +213,10 @@ class ReportCompareManager {
 
       // Auto-match store from consignee text or fallback to currently selected store
       let targetStore = storeName;
-      if (window.RaigonSupabase) {
-        const matchedBranch = window.RaigonSupabase.matchBranchByConsignee(parsed.consigneeText);
+      if (window.RaigonServer) {
+        const matchedBranch = window.RaigonServer.matchBranchByConsignee(parsed.consigneeText);
         if (matchedBranch) {
-          targetStore = window.RaigonSupabase.getStoreDisplayName(matchedBranch);
+          targetStore = window.RaigonServer.getStoreDisplayName(matchedBranch);
         }
       }
 
@@ -284,20 +284,20 @@ class ReportCompareManager {
       return;
     }
 
-    if (window.RaigonSupabase && window.RaigonSupabase.isDuplicateInvoice(invoiceNumber)) {
+    if (window.RaigonServer && window.RaigonServer.isDuplicateInvoice(invoiceNumber)) {
       window.RaigonToast.show(`Invoice ${invoiceNumber} is already uploaded!`, 'error');
       return;
     }
 
     try {
-      let shop = window.RaigonSupabase ? await window.RaigonSupabase.ensureLuluShopAndBranches() : null;
-      let branch = window.RaigonSupabase ? window.RaigonSupabase.findBranchForStore(targetStore) : null;
-      if (window.RaigonSupabase && !branch) {
-        branch = await window.RaigonSupabase.addBranch(targetStore);
+      let shop = window.RaigonServer ? await window.RaigonServer.ensureLuluShopAndBranches() : null;
+      let branch = window.RaigonServer ? window.RaigonServer.findBranchForStore(targetStore) : null;
+      if (window.RaigonServer && !branch) {
+        branch = await window.RaigonServer.addBranch(targetStore);
       }
 
-      if (window.RaigonSupabase && shop && branch) {
-        await window.RaigonSupabase.addInvoice({
+      if (window.RaigonServer && shop && branch) {
+        await window.RaigonServer.addInvoice({
           id: `inv_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
           shop_id: shop.id,
           branch_id: branch.id,
@@ -319,7 +319,7 @@ class ReportCompareManager {
       }
 
       if (window.RaigonStorage) {
-        window.RaigonStorage.syncStoreFromSupabase(targetStore);
+        window.RaigonStorage.syncStoreFromServer(targetStore);
       }
 
       this.pendingInvoice = null;
@@ -335,11 +335,11 @@ class ReportCompareManager {
   }
 
   async deleteAttachedInvoice(invoiceId, invoiceNumber, storeName) {
-    if (!window.RaigonSupabase) return;
+    if (!window.RaigonServer) return;
     try {
-      await window.RaigonSupabase.deleteInvoice(invoiceId);
+      await window.RaigonServer.deleteInvoice(invoiceId);
       if (window.RaigonStorage) {
-        window.RaigonStorage.syncStoreFromSupabase(storeName);
+        window.RaigonStorage.syncStoreFromServer(storeName);
       }
       window.RaigonToast.show(`Removed invoice ${invoiceNumber}.`, 'info');
       this.renderView();
@@ -514,8 +514,8 @@ class ReportCompareManager {
         csvText = await file.text();
       }
 
-      const selectedBranch = window.RaigonSupabase
-        ? window.RaigonSupabase.findBranchForStore(storeName)
+      const selectedBranch = window.RaigonServer
+        ? window.RaigonServer.findBranchForStore(storeName)
         : null;
       const fallbackSite = selectedBranch?.site_codes?.[0] || null;
       const parsed = this.parseSalesCsv(csvText, fallbackSite);
@@ -528,7 +528,7 @@ class ReportCompareManager {
       let uploadedCount = 0;
       let skippedDup = 0;
       const uploadedStores = [];
-      const shop = window.RaigonSupabase ? await window.RaigonSupabase.ensureLuluShopAndBranches() : null;
+      const shop = window.RaigonServer ? await window.RaigonServer.ensureLuluShopAndBranches() : null;
 
       for (const group of parsed.siteGroups) {
         const isDefaultSite = group.siteCode.trim().toLowerCase() === 'default';
@@ -536,9 +536,9 @@ class ReportCompareManager {
 
         if (isDefaultSite) {
           branch = selectedBranch;
-        } else if (group.siteName && window.RaigonSupabase) {
+        } else if (group.siteName && window.RaigonServer) {
           // Prefer explicit Site Name (e.g. "Lulu Mall, Thiruvananthapuram") over legacy site_codes
-          branch = window.RaigonSupabase.matchBranchByConsignee(group.siteName);
+          branch = window.RaigonServer.matchBranchByConsignee(group.siteName);
         }
 
         if (!branch && !isDefaultSite) {
@@ -548,29 +548,29 @@ class ReportCompareManager {
             selectedBranch.site_codes.some(c => String(c).trim().toLowerCase() === group.siteCode.trim().toLowerCase())
           ) {
             branch = selectedBranch;
-          } else if (window.RaigonSupabase) {
-            branch = window.RaigonSupabase.findBranchBySiteCode(group.siteCode);
+          } else if (window.RaigonServer) {
+            branch = window.RaigonServer.findBranchBySiteCode(group.siteCode);
           }
         }
 
-        if (!branch && window.RaigonSupabase) {
+        if (!branch && window.RaigonServer) {
           const mappedStoreName = await this.promptSiteCodeMapping(group.siteCode, group.siteName, storeName);
           if (!mappedStoreName) continue;
-          branch = window.RaigonSupabase.findBranchForStore(mappedStoreName) ||
-            await window.RaigonSupabase.addBranch(mappedStoreName, isDefaultSite ? [] : [group.siteCode]);
+          branch = window.RaigonServer.findBranchForStore(mappedStoreName) ||
+            await window.RaigonServer.addBranch(mappedStoreName, isDefaultSite ? [] : [group.siteCode]);
           if (branch && !isDefaultSite) {
-            await window.RaigonSupabase.linkSiteCodeToBranch(branch.id, group.siteCode);
+            await window.RaigonServer.linkSiteCodeToBranch(branch.id, group.siteCode);
           }
         }
 
         if (!branch || !shop) continue;
 
-        if (window.RaigonSupabase.isDuplicateReport(branch.id, parsed.fileHash)) {
+        if (window.RaigonServer.isDuplicateReport(branch.id, parsed.fileHash)) {
           skippedDup++;
           continue;
         }
 
-        await window.RaigonSupabase.addSalesReport({
+        await window.RaigonServer.addSalesReport({
           id: `rep_${Date.now()}_${group.siteCode}_${Math.floor(Math.random() * 1000)}`,
           shop_id: shop.id,
           branch_id: branch.id,
@@ -584,9 +584,9 @@ class ReportCompareManager {
           uploaded_at: new Date().toISOString()
         });
 
-        const branchStoreName = window.RaigonSupabase.getStoreDisplayName(branch);
+        const branchStoreName = window.RaigonServer.getStoreDisplayName(branch);
         if (window.RaigonStorage) {
-          window.RaigonStorage.syncStoreFromSupabase(branchStoreName);
+          window.RaigonStorage.syncStoreFromServer(branchStoreName);
         }
         uploadedStores.push(branchStoreName);
         uploadedCount++;
@@ -649,11 +649,11 @@ class ReportCompareManager {
   }
 
   async deleteAttachedSalesReport(reportId, fileName, storeName) {
-    if (!window.RaigonSupabase) return;
+    if (!window.RaigonServer) return;
     try {
-      await window.RaigonSupabase.deleteSalesReport(reportId);
+      await window.RaigonServer.deleteSalesReport(reportId);
       if (window.RaigonStorage) {
-        window.RaigonStorage.syncStoreFromSupabase(storeName);
+        window.RaigonStorage.syncStoreFromServer(storeName);
       }
       window.RaigonToast.show(`Removed sales report ${fileName}.`, 'info');
       this.renderView();
@@ -668,9 +668,9 @@ class ReportCompareManager {
     if (window.RaigonStorage) {
       window.RaigonStorage.getStoreSummaries().forEach(s => names.add(s.storeName));
     }
-    if (window.RaigonSupabase) {
-      window.RaigonSupabase.getBranchesForLulu().forEach(b => {
-        names.add(window.RaigonSupabase.getStoreDisplayName(b));
+    if (window.RaigonServer) {
+      window.RaigonServer.getBranchesForLulu().forEach(b => {
+        names.add(window.RaigonServer.getStoreDisplayName(b));
       });
     }
     if (names.size === 0) {
@@ -696,7 +696,7 @@ class ReportCompareManager {
 
     const map = new Map();
 
-    // Use only Supabase attached invoices & sales reports (no local fallback)
+    // Use only Server attached invoices & sales reports (no local fallback)
     const pdfSourceItems = attachedInvoices.flatMap(inv => (inv.items || []).map(it => ({
       code: it.article_code,
       name: it.description,

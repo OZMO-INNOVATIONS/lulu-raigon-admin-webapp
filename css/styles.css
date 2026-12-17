@@ -3617,7 +3617,7 @@ select.status-select-badge[data-vuexy-select2-init="true"] {
 }
 
 /* ==========================================================================
-   Initial & Refresh Supabase Sync Loader
+   Initial & Refresh Sync Loader
    ========================================================================== */
 .raigon-sync-loader {
   display: flex;
@@ -3637,7 +3637,9 @@ select.status-select-badge[data-vuexy-select2-init="true"] {
 }
 
 @keyframes raigonSpin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .raigon-sync-text {
