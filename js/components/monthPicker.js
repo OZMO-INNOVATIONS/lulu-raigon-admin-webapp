@@ -136,19 +136,29 @@ class RaigonMonthPicker {
 
   getSavedMonthKeys() {
     if (!window.RaigonStorage) return new Set();
-    return new Set(window.RaigonStorage.getAllMonths().map(m => m.key));
+    try {
+      if (typeof window.RaigonStorage.getAllMonths === 'function') {
+        return new Set(window.RaigonStorage.getAllMonths().map(m => m.key));
+      }
+      if (typeof window.RaigonStorage.getLedgerMatrix === 'function') {
+        return new Set((window.RaigonStorage.getLedgerMatrix().monthKeys || []));
+      }
+    } catch (_) {}
+    return new Set();
   }
 
   getSavedBillDates() {
     if (!window.RaigonStorage) return new Set();
     const dates = new Set();
     try {
-      const data = window.RaigonStorage.getLedgerData();
-      Object.values(data.stores || {}).forEach(st => {
-        Object.values(st.months || {}).forEach(m => {
-          if (m.billDate) dates.add(m.billDate);
+      if (typeof window.RaigonStorage.getLedgerMatrix === 'function') {
+        const matrix = window.RaigonStorage.getLedgerMatrix();
+        (matrix.months || []).forEach(m => {
+          (m.dispatchDates || []).forEach(d => { if (d) dates.add(d); });
+          if (m.salesDate) dates.add(m.salesDate);
+          if (m.returnDate) dates.add(m.returnDate);
         });
-      });
+      }
     } catch (_) {}
     return dates;
   }

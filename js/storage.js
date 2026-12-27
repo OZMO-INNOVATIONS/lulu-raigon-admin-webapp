@@ -410,6 +410,11 @@ class StorageManager {
     return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
   }
 
+  getAllMonths() {
+    const matrix = this.getLedgerMatrix();
+    return (matrix.months || []).map(m => ({ key: m.key, label: m.label }));
+  }
+
   // --- Fixed Products Catalog (Backed by Server + Live Invoice/Report Items) ---
   getFixedProducts() {
     const serverProds = (window.RaigonServer && Array.isArray(window.RaigonServer.state.fixedProducts))

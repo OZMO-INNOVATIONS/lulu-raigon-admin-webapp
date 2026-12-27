@@ -211,14 +211,50 @@ class ReportCompareManager {
   async handlePdfUpload(storeName, files) {
     if (!files || !files.length) return;
     const file = files[0];
-    if (!file.name.toLowerCase().endsWith('.pdf')) {
-      window.RaigonToast.show('Please upload a valid .pdf invoice file.', 'error');
+    const lower = file.name.toLowerCase();
+    const isPdf = lower.endsWith('.pdf');
+    const isSheet = lower.endsWith('.xlsx') || lower.endsWith('.xls') || lower.endsWith('.csv');
+    if (!isPdf && !isSheet) {
+      window.RaigonToast.show('Please upload a valid PDF or Excel (.pdf, .xlsx, .xls, .csv) dispatch report.', 'error');
       return;
     }
 
     try {
-      const rawText = await this.extractPdfText(file);
-      const parsed = this.parseInvoicePdfText(rawText);
+      let parsed;
+      if (isPdf) {
+        const rawText = await this.extractPdfText(file);
+        parsed = this.parseInvoicePdfText(rawText);
+      } else {
+        if (!window.RaigonFileParser) {
+          throw new Error('File parser is not loaded.');
+        }
+        const rows = await window.RaigonFileParser.extractSpreadsheetRows(file, false);
+        const byArticle = new Map();
+        rows.forEach((row, idx) => {
+          const code = String(window.RaigonFileParser.findField(row, ['article', 'sku', 'code', 'item code', 'id']) || '').trim();
+          const desc = String(window.RaigonFileParser.findField(row, ['description', 'material', 'goods', 'item', 'product', 'name']) || '').trim();
+          const qtyRaw = window.RaigonFileParser.findField(row, ['dispatch', 'sent', 'qty', 'quantity', 'nos', 'units']);
+          const rateRaw = window.RaigonFileParser.findField(row, ['rate', 'price', 'mrp', 'unit price']);
+          const qty = Math.max(0, Math.round(parseFloat(String(qtyRaw).replace(/[^0-9.-]/g, '')) || 0));
+          const rate = Math.max(0, parseFloat(String(rateRaw).replace(/[^0-9.]/g, '')) || 0);
+          if (!desc || /^total$/i.test(desc) || qty <= 0) return;
+          const finalCode = code || `ITM-${String(idx + 1).padStart(2, '0')}`;
+          if (byArticle.has(finalCode)) {
+            byArticle.get(finalCode).quantity += qty;
+          } else {
+            byArticle.set(finalCode, { article_code: finalCode, description: desc, quantity: qty, hsn: '', rate });
+          }
+        });
+        const items = Array.from(byArticle.values());
+        parsed = {
+          invoiceNumber: file.name.replace(/\.[^.]+$/, ''),
+          invoiceDate: this.reportDate || new Date().toISOString().slice(0, 10),
+          poNumber: null,
+          consigneeText: storeName,
+          items,
+          totalQty: items.reduce((s, it) => s + it.quantity, 0)
+        };
+      }
 
       if (parsed.items.length === 0) {
         window.RaigonToast.show(`Could not find line items in ${file.name}.`, 'error');
@@ -509,12 +545,57 @@ class ReportCompareManager {
     if (!files || !files.length) return;
     const file = files[0];
     const lower = file.name.toLowerCase();
-    if (!lower.endsWith('.xlsx') && !lower.endsWith('.xls') && !lower.endsWith('.csv')) {
-      window.RaigonToast.show('Please upload an Excel (.xlsx, .xls) or .csv sales report file.', 'error');
+    const isPdf = lower.endsWith('.pdf');
+    const isSheet = lower.endsWith('.xlsx') || lower.endsWith('.xls') || lower.endsWith('.csv');
+    if (!isPdf && !isSheet) {
+      window.RaigonToast.show('Please upload a valid PDF or Excel (.pdf, .xlsx, .xls, .csv) sales report.', 'error');
       return;
     }
 
     try {
+      if (isPdf) {
+        const rawText = await this.extractPdfText(file);
+        const parsedPdf = this.parseInvoicePdfText(rawText);
+        if (parsedPdf.items.length === 0) {
+          window.RaigonToast.show(`No valid sales rows found in ${file.name}.`, 'error');
+          return;
+        }
+        const fileHash = this.fnv1aHex(rawText.trim());
+        const shop = window.RaigonServer ? await window.RaigonServer.ensureLuluShopAndBranches() : null;
+        let branch = window.RaigonServer ? window.RaigonServer.findBranchForStore(storeName) : null;
+        if (window.RaigonServer && !branch) branch = await window.RaigonServer.addBranch(storeName);
+        if (branch && shop) {
+          if (window.RaigonServer.isDuplicateReport(branch.id, fileHash)) {
+            window.RaigonToast.show('This sales report was already uploaded!', 'error');
+            return;
+          }
+          const items = parsedPdf.items.map(it => ({
+            article_code: it.article_code,
+            description: it.description,
+            quantity: it.quantity,
+            sales_amount: (Number(it.rate) || 0) * (Number(it.quantity) || 0)
+          }));
+          await window.RaigonServer.addSalesReport({
+            id: `rep_${Date.now()}_pdf_${Math.floor(Math.random() * 1000)}`,
+            shop_id: shop.id,
+            branch_id: branch.id,
+            site_code: (branch.site_codes && branch.site_codes[0]) || 'default',
+            file_name: file.name,
+            file_hash: fileHash,
+            date_range_start: parsedPdf.invoiceDate || this.reportDate,
+            date_range_end: parsedPdf.invoiceDate || this.reportDate,
+            total_sold_qty: items.reduce((s, it) => s + it.quantity, 0),
+            items,
+            uploaded_at: new Date().toISOString()
+          });
+          if (window.RaigonStorage) window.RaigonStorage.syncStoreFromServer(storeName);
+          window.RaigonToast.show(`Uploaded PDF sales report to ${storeName}.`, 'success');
+          this.renderView();
+          if (window.RaigonDashboardView) window.RaigonDashboardView.render();
+        }
+        return;
+      }
+
       let csvText = '';
       if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
         if (!window.XLSX) {
@@ -1039,9 +1120,9 @@ class ReportCompareManager {
           </div>
         </div>
 
-        <!-- 3-COLUMN FILE UPLOAD CARDS -->
+        <!-- 3-COLUMN FILE UPLOAD CARDS (EACH SUPPORTS BOTH PDF & EXCEL) -->
         <div class="compare-upload-grid">
-          <!-- 1: RAIGON DISPATCH REPORT (PDF) -->
+          <!-- 1: RAIGON DISPATCH REPORT (PDF or EXCEL) -->
           <div class="compare-upload-card compare-pdf-card ${hasInvoices ? 'has-file' : ''}"
             onclick="document.getElementById('comparePdfInput').click()"
             ondragover="event.preventDefault(); this.classList.add('drag-over');"
@@ -1055,22 +1136,22 @@ class ReportCompareManager {
                 <span class="compare-source-tag tag-pdf">RAIGON DISPATCH</span>
                 ${hasInvoices ? `<span class="compare-status-tag ok"><i class="fa-solid fa-circle-check"></i> ${attachedInvoices.length} Invoice(s)</span>` : ''}
               </div>
-              <h4 class="compare-upload-title">Raigon Invoice (PDF)</h4>
+              <h4 class="compare-upload-title">Raigon Stock Report (PDF / Excel)</h4>
               ${attachedInvoices.length > 0 ? `
                 <p class="compare-file-meta"><strong>${attachedInvoices.length} attached</strong> • ${summary.totalSent} pcs total dispatched</p>
               ` : `
-                <p class="compare-upload-desc">Drag &amp; drop or click to attach dispatch invoice (.pdf)</p>
+                <p class="compare-upload-desc">Drag &amp; drop or click to upload PDF or Excel (.pdf, .xlsx, .xls, .csv)</p>
               `}
             </div>
             <button type="button" class="btn btn-sm compare-browse-btn"
               onclick="event.stopPropagation(); document.getElementById('comparePdfInput').click()">
-              <i class="fa-solid fa-plus"></i> Attach PDF
+              <i class="fa-solid fa-upload"></i> Upload PDF / Excel
             </button>
-            <input type="file" id="comparePdfInput" accept=".pdf,application/pdf" style="display: none;"
+            <input type="file" id="comparePdfInput" accept=".pdf,application/pdf,.xlsx,.xls,.csv" style="display: none;"
               onchange="window.RaigonCompare.handlePdfUpload('${safeStore}', this.files); this.value='';">
           </div>
 
-          <!-- 2: LULU SALES REPORT (EXCEL / CSV) -->
+          <!-- 2: LULU SALES REPORT (PDF or EXCEL) -->
           <div class="compare-upload-card compare-excel-card ${hasReports ? 'has-file' : ''}"
             onclick="document.getElementById('compareExcelInput').click()"
             ondragover="event.preventDefault(); this.classList.add('drag-over');"
@@ -1084,18 +1165,18 @@ class ReportCompareManager {
                 <span class="compare-source-tag tag-excel">LULU MALL REPORT</span>
                 ${hasReports ? `<span class="compare-status-tag ok"><i class="fa-solid fa-circle-check"></i> ${attachedReports.length} Report(s)</span>` : ''}
               </div>
-              <h4 class="compare-upload-title">Lulu Sales Report (Excel / CSV)</h4>
+              <h4 class="compare-upload-title">Lulu Sales Report (PDF / Excel)</h4>
               ${attachedReports.length > 0 ? `
                 <p class="compare-file-meta"><strong>${attachedReports.length} attached</strong> • ${summary.totalSold} pcs total sold</p>
               ` : `
-                <p class="compare-upload-desc">Drag &amp; drop or click to attach Excel / CSV (.xlsx, .xls, .csv)</p>
+                <p class="compare-upload-desc">Drag &amp; drop or click to upload PDF or Excel (.pdf, .xlsx, .xls, .csv)</p>
               `}
             </div>
             <button type="button" class="btn btn-sm compare-browse-btn"
               onclick="event.stopPropagation(); document.getElementById('compareExcelInput').click()">
-              <i class="fa-solid fa-plus"></i> Attach Excel
+              <i class="fa-solid fa-upload"></i> Upload PDF / Excel
             </button>
-            <input type="file" id="compareExcelInput" accept=".xlsx,.xls,.csv" style="display: none;"
+            <input type="file" id="compareExcelInput" accept=".pdf,application/pdf,.xlsx,.xls,.csv" style="display: none;"
               onchange="window.RaigonCompare.handleExcelUpload('${safeStore}', this.files); this.value='';">
           </div>
 
@@ -1113,18 +1194,18 @@ class ReportCompareManager {
                 <span class="compare-source-tag tag-return">RETURN / DAMAGE</span>
                 ${hasReturns ? `<span class="compare-status-tag ok"><i class="fa-solid fa-circle-check"></i> ${summary.totalReturn} pcs</span>` : ''}
               </div>
-              <h4 class="compare-upload-title">Return / Damage Items (PDF / Excel)</h4>
+              <h4 class="compare-upload-title">Return &amp; Damage Bill (PDF / Excel)</h4>
               ${hasReturns ? `
                 <p class="compare-file-meta"><strong>${attachedReturns.length} item row(s)</strong> • ${summary.totalReturn} pcs returned</p>
               ` : `
-                <p class="compare-upload-desc">Drag &amp; drop or click to upload PDF or Excel (.pdf, .xlsx, .csv)</p>
+                <p class="compare-upload-desc">Drag &amp; drop or click to upload PDF or Excel (.pdf, .xlsx, .xls, .csv)</p>
               `}
             </div>
             <button type="button" class="btn btn-sm compare-browse-btn"
               onclick="event.stopPropagation(); document.getElementById('compareReturnInput').click()">
-              <i class="fa-solid fa-plus"></i> Attach Return
+              <i class="fa-solid fa-upload"></i> Upload PDF / Excel
             </button>
-            <input type="file" id="compareReturnInput" accept=".pdf,.xlsx,.xls,.csv" style="display: none;"
+            <input type="file" id="compareReturnInput" accept=".pdf,application/pdf,.xlsx,.xls,.csv" style="display: none;"
               onchange="window.RaigonCompare.handleReturnUpload('${safeStore}', this.files); this.value='';">
           </div>
         </div>
@@ -1302,7 +1383,7 @@ class ReportCompareManager {
       })() : `
           <div class="compare-empty-state">
             <i class="fa-solid fa-scale-balanced"></i>
-            <p>Attach <strong>Raigon Invoice PDF</strong>, <strong>Lulu Sales Excel / CSV</strong>, or <strong>Return / Damage</strong> above to view the stock &amp; sales comparison.</p>
+            <p>Upload <strong>Raigon Dispatch</strong>, <strong>Lulu Sales</strong>, or <strong>Return &amp; Damage</strong> reports (PDF or Excel) above to preview the tally.</p>
           </div>
         `}
       </section>
