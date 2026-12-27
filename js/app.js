@@ -207,7 +207,7 @@ class AppManager {
   }
 
   navigateTo(viewId) {
-    this.currentView = (viewId === 'dashboard' || viewId === 'compare') ? viewId : 'dashboard';
+    this.currentView = (viewId === 'dashboard' || viewId === 'compare' || viewId === 'materials') ? viewId : 'dashboard';
 
     document.querySelectorAll('.nav-item').forEach(item => {
       item.classList.toggle('active', item.getAttribute('data-view') === this.currentView);
@@ -231,6 +231,8 @@ class AppManager {
       window.RaigonDashboardView.render();
     } else if (this.currentView === 'compare' && window.RaigonCompare) {
       window.RaigonCompare.renderView();
+    } else if (this.currentView === 'materials' && window.RaigonMaterialsView) {
+      window.RaigonMaterialsView.render();
     }
 
     if (window.RaigonSelect2) {

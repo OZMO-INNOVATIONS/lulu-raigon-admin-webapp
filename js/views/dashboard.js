@@ -6,7 +6,8 @@ class DashboardView {
   constructor() {
     this.container = document.getElementById('dashboardView');
     this.selectedStore = '';
-    this.showAll = false;
+    this.selectedMonth = 'all'; // 'all' | 'YYYY-MM'
+    this.selectedDateFilter = 'all'; // 'all' | 'YYYY-MM-DD'
   }
 
   filterByStore(storeName) {
@@ -19,8 +20,15 @@ class DashboardView {
     this.render();
   }
 
-  toggleShowAll() {
-    this.showAll = !this.showAll;
+  setMonthFilter(dateOrMonthKey) {
+    const raw = String(dateOrMonthKey || 'all').trim();
+    if (!raw || raw === 'all') {
+      this.selectedMonth = 'all';
+      this.selectedDateFilter = 'all';
+    } else {
+      this.selectedDateFilter = raw;
+      this.selectedMonth = raw.slice(0, 7);
+    }
     this.render();
   }
 
@@ -51,23 +59,17 @@ class DashboardView {
 
   getCardTheme(index) {
     const themes = [
-      { card: 'metric-card-primary', iconBox: 'icon-primary', trend: 'trend-primary', pill: 'pill-primary', icon: 'fa-store', stroke: '#EAB308', fillTop: 'rgba(248, 206, 82, 0.38)', fillBottom: 'rgba(248, 206, 82, 0.02)' },
-      { card: 'metric-card-info', iconBox: 'icon-info', trend: 'trend-info', pill: 'pill-info', icon: 'fa-building', stroke: '#3B82F6', fillTop: 'rgba(59, 130, 246, 0.28)', fillBottom: 'rgba(59, 130, 246, 0.02)' },
-      { card: 'metric-card-success', iconBox: 'icon-success', trend: 'trend-success', pill: 'pill-success', icon: 'fa-shop', stroke: '#10B981', fillTop: 'rgba(16, 185, 129, 0.28)', fillBottom: 'rgba(16, 185, 129, 0.02)' },
-      { card: 'metric-card-warning', iconBox: 'icon-warning', trend: 'trend-warning', pill: 'pill-warning', icon: 'fa-cart-shopping', stroke: '#F97316', fillTop: 'rgba(249, 115, 22, 0.28)', fillBottom: 'rgba(249, 115, 22, 0.02)' }
+      { card: 'metric-card-primary', iconBox: 'icon-primary', trend: 'trend-primary', pill: 'pill-primary', stroke: '#EAB308', fillTop: 'rgba(248, 206, 82, 0.38)', fillBottom: 'rgba(248, 206, 82, 0.02)' },
+      { card: 'metric-card-info', iconBox: 'icon-info', trend: 'trend-info', pill: 'pill-info', stroke: '#3B82F6', fillTop: 'rgba(59, 130, 246, 0.28)', fillBottom: 'rgba(59, 130, 246, 0.02)' },
+      { card: 'metric-card-success', iconBox: 'icon-success', trend: 'trend-success', pill: 'pill-success', stroke: '#10B981', fillTop: 'rgba(16, 185, 129, 0.28)', fillBottom: 'rgba(16, 185, 129, 0.02)' },
+      { card: 'metric-card-warning', iconBox: 'icon-warning', trend: 'trend-warning', pill: 'pill-warning', stroke: '#F97316', fillTop: 'rgba(249, 115, 22, 0.28)', fillBottom: 'rgba(249, 115, 22, 0.02)' }
     ];
     return themes[index % themes.length];
   }
 
-  getStoreSeries(store, reports, idx) {
-    const storeReports = reports.filter(r => r.storeName === store.storeName);
-    if (storeReports.length >= 2) {
-      const base = storeReports.slice().reverse().flatMap(r => [
-        Number(r.stockSupplied) || 4,
-        Number(r.soldQty) || 3,
-        Number(r.balanceStock) || 2
-      ]);
-      if (base.length >= 6) return base.slice(0, 7);
+  getStoreSeries(store, idx) {
+    if (store.sparklineSeries && store.sparklineSeries.length >= 4) {
+      return store.sparklineSeries;
     }
     const s = Math.max(4, Number(store.totalStock) || 12);
     const sold = Math.max(2, Number(store.totalSold) || 8);
@@ -76,7 +78,7 @@ class DashboardView {
       [bal * 0.9, s * 0.45, sold * 0.85, s * 0.38, s * 0.95, sold * 0.65, sold * 1.05],
       [s * 0.35, sold * 0.7, bal * 1.1, s * 0.82, sold * 0.55, s * 0.95, sold * 0.9],
       [sold * 0.4, s * 0.72, sold * 0.52, s * 0.96, bal * 0.85, sold * 1.05, s * 0.78],
-      [bal * 0.8, s * 0.55, sold * 0.92, s * 0.42, sold * 0.85, s * 0.98, sold * 0.7]
+      [bal * 0.8, s * 0.55, sold * 0.92, s * 0.42, s * 0.85, s * 0.98, sold * 0.7]
     ];
     return wavePresets[idx % wavePresets.length];
   }
@@ -98,7 +100,6 @@ class DashboardView {
       return { x, y };
     });
 
-    // Smooth cubic bezier mountain ridge path
     let lineD = `M ${pts[0].x} ${pts[0].y}`;
     for (let i = 0; i < pts.length - 1; i++) {
       const p0 = pts[i];
@@ -108,7 +109,6 @@ class DashboardView {
     }
     const areaD = `${lineD} L ${width} ${height} L 0 ${height} Z`;
 
-    // Find highest peak point for animated pulse dot
     let peak = pts[0];
     pts.forEach(p => {
       if (p.y < peak.y) peak = p;
@@ -134,16 +134,15 @@ class DashboardView {
     `;
   }
 
-  renderTransferAlertPill(storeSummaries, reports) {
+  renderTransferAlertPill(storeSummaries) {
     if (!storeSummaries || storeSummaries.length === 0) return '';
 
     const ranked = storeSummaries
       .map(s => {
-        const hasZeroCounter = reports.some(r => r.storeName === s.storeName && (Number(r.balanceStock) || 0) === 0);
         const sellPct = s.totalStock > 0 ? Math.min(100, Math.round((s.totalSold / s.totalStock) * 100)) : 0;
-        return { ...s, hasZeroCounter, sellPct };
+        return { ...s, sellPct };
       })
-      .filter(s => s.totalBalance <= 12 || s.hasZeroCounter)
+      .filter(s => s.totalBalance <= 12 || s.hasZeroProduct)
       .sort((a, b) => a.totalBalance - b.totalBalance || b.sellPct - a.sellPct);
 
     if (ranked.length === 0) return '';
@@ -164,26 +163,122 @@ class DashboardView {
     `;
   }
 
+  exportLedgerExcel() {
+    if (!window.RaigonStorage) return;
+    const matrix = window.RaigonStorage.getLedgerMatrix(this.selectedStore);
+    const months = this.selectedMonth === 'all'
+      ? matrix.months
+      : matrix.months.filter(m => m.key === this.selectedMonth);
+
+    const storeLabel = this.selectedStore || 'All Kerala Lulu Stores';
+    const topGroupRow = ['Item', 'Code', 'Rate (₹)'];
+    const subHeadRow = ['Fixed Product', 'SKU', 'Rate'];
+
+    months.forEach(m => {
+      const colSpan = 4 + m.dispatchCount;
+      topGroupRow.push(m.label, ...Array(colSpan - 1).fill(''));
+      for (let i = 0; i < m.dispatchCount; i++) {
+        subHeadRow.push(`Dispatch-${i + 1} (PDF)`);
+      }
+      subHeadRow.push(
+        'Lulu Sales',
+        'Return / Damage',
+        'Closing Bal',
+        'Sales Amount (₹)'
+      );
+    });
+
+    const dataRows = matrix.products.map(p => {
+      const row = [`${p.label} - ${p.name}`, p.code, p.rate];
+      months.forEach(m => {
+        const cell = m.products[p.code] || {};
+        for (let i = 0; i < m.dispatchCount; i++) {
+          row.push(cell.dispatches?.[i] || 0);
+        }
+        row.push(
+          cell.sold || 0,
+          cell.returnDmg || 0,
+          cell.closingBal || 0,
+          cell.salesAmount || 0
+        );
+      });
+      return row;
+    });
+
+    const totalRow = ['TOTAL', '', ''];
+    months.forEach(m => {
+      for (let i = 0; i < m.dispatchCount; i++) {
+        totalRow.push(m.totals.dispatches?.[i] || 0);
+      }
+      totalRow.push(
+        m.totals.sold,
+        m.totals.returnDmg,
+        m.totals.closingBal,
+        m.totals.salesAmount
+      );
+    });
+
+    const aoa = [topGroupRow, subHeadRow, ...dataRows, totalRow];
+
+    if (window.XLSX) {
+      const ws = window.XLSX.utils.aoa_to_sheet(aoa);
+      const merges = [];
+      let cursorCol = 3;
+      months.forEach(m => {
+        const span = 4 + m.dispatchCount;
+        merges.push({ s: { r: 0, c: cursorCol }, e: { r: 0, c: cursorCol + span - 1 } });
+        cursorCol += span;
+      });
+      ws['!merges'] = merges;
+      const wb = window.XLSX.utils.book_new();
+      window.XLSX.utils.book_append_sheet(wb, ws, 'Stock Ledger');
+      const safeFile = storeLabel.replace(/\s+/g, '_');
+      window.XLSX.writeFile(wb, `${safeFile}_Monthly_Stock_Report.xlsx`);
+      window.RaigonToast.show(`Exported ${storeLabel} Excel Stock Sheet!`, 'success');
+      return;
+    }
+
+    const csv = 'data:text/csv;charset=utf-8,' + aoa.map(r => r.map(v => `"${v}"`).join(',')).join('\n');
+    const a = document.createElement('a');
+    a.href = encodeURI(csv);
+    a.download = `${storeLabel.replace(/\s+/g, '_')}_Monthly_Stock_Report.csv`;
+    a.click();
+    window.RaigonToast.show(`Exported ${storeLabel} CSV Stock Sheet!`, 'success');
+  }
+
   render() {
     const stats = window.RaigonStorage.getDashboardStats();
-    const reports = window.RaigonStorage.getStoreReports();
+    const matrix = window.RaigonStorage.getLedgerMatrix(this.selectedStore);
+    const visibleMonths = this.selectedMonth === 'all'
+      ? matrix.months
+      : matrix.months.filter(m => m.key === this.selectedMonth);
 
-    const filteredReports = this.selectedStore
-      ? reports.filter(r => r.storeName === this.selectedStore)
-      : reports;
+    if (this.selectedMonth !== 'all' && visibleMonths.length === 0) {
+      this.selectedMonth = 'all';
+    }
+    const activeMonths = this.selectedMonth === 'all' ? matrix.months : visibleMonths;
 
-    const visibleReports = (this.showAll || this.selectedStore)
-      ? filteredReports
-      : filteredReports.slice(0, 5);
+    // Totals for the active view (all visible months or selected month)
+    const viewTotals = activeMonths.reduce((acc, m) => {
+      acc.dispatched += m.totals.totalDispatched;
+      acc.sold += m.totals.sold;
+      acc.returnDmg += m.totals.returnDmg;
+      acc.salesAmount += m.totals.salesAmount;
+      acc.closingBal = m.totals.closingBal;
+      return acc;
+    }, { dispatched: 0, sold: 0, returnDmg: 0, closingBal: 0, salesAmount: 0 });
+
+    const editStoreTarget = this.selectedStore || (stats.storeSummaries[0]?.storeName || 'Lulu Trivandrum');
+    const editMonthTarget = activeMonths[activeMonths.length - 1]?.key || '2026-12';
 
     this.container.innerHTML = `
       <div class="page-header">
         <div class="page-title-block">
           <h1 class="page-title">Dashboard <span class="page-title-accent">Overview</span></h1>
-          <p class="page-subtitle"><strong>Raigon Arts</strong> · Kerala Lulu Mall frame sales &amp; stock analysis</p>
+          <p class="page-subtitle"><strong>Raigon Arts</strong> · Kerala Lulu Mall ${matrix.products.length}-product monthly stock &amp; sales ledger</p>
         </div>
         <div class="flex items-center gap-3" style="flex-wrap: wrap;">
-          ${this.renderTransferAlertPill(stats.storeSummaries, reports)}
+          ${this.renderTransferAlertPill(stats.storeSummaries)}
           <button class="btn btn-primary" onclick="window.RaigonStoresView.openStoreModal()">
             <i class="fa-solid fa-store"></i> Add New Store
           </button>
@@ -201,14 +296,14 @@ class DashboardView {
             ${stats.storeSummaries.map((store, idx) => {
       const theme = this.getCardTheme(idx);
       const isSelected = this.selectedStore === store.storeName;
-      const series = this.getStoreSeries(store, reports, idx);
+      const series = this.getStoreSeries(store, idx);
       const mountainSvg = this.buildMountainChartSvg(`store_${idx}`, series, theme, idx * 90);
       const sellRate = store.totalStock > 0 ? Math.min(100, Math.round((store.totalSold / store.totalStock) * 100)) : 0;
       return `
             <div class="metric-card ${theme.card} ${isSelected ? 'is-selected' : ''}"
               style="cursor: pointer; --card-delay: ${idx * 70}ms;"
               onclick="window.RaigonDashboardView.filterByStore('${store.storeName.replace(/'/g, "\\'")}')"
-              title="Click to filter reports for ${store.storeName}">
+              title="Click to inspect monthly stock ledger for ${store.storeName}">
               <div class="metric-card-body" style="align-items: center; margin-bottom: 10px;">
                 <span class="metric-store-pill ${theme.pill}" style="margin-bottom: 0;"><i class="fa-solid fa-location-dot"></i> ${store.storeName}</span>
                 <div class="metric-icon-box lulu-logo-box" style="border-color: ${theme.stroke}45; width: 38px; height: 38px;">
@@ -264,7 +359,7 @@ class DashboardView {
             <div class="metric-card metric-card-hero"
               style="cursor: pointer; --card-delay: ${stats.storeSummaries.length * 70}ms;"
               onclick="window.RaigonDashboardView.clearStoreFilter()"
-              title="Click to show all Kerala Lulu Mall reports">
+              title="Click to show combined Kerala Lulu Mall monthly ledger">
               <div class="metric-card-body" style="align-items: center; margin-bottom: 10px;">
                 <span class="metric-store-pill pill-total" style="margin-bottom: 0; background: rgba(212, 191, 138, 0.16); color: #F4DF9F; border-color: rgba(212, 191, 138, 0.4);"><i class="fa-solid fa-crown"></i> Total Store</span>
                 <div class="metric-icon-box" style="width: 38px; height: 38px; font-size: 15px; background: rgba(212, 191, 138, 0.16); color: #F4DF9F; border: 1px solid rgba(212, 191, 138, 0.35);">
@@ -299,124 +394,336 @@ class DashboardView {
         </div>
       </div>
 
-      <!-- Bottom Store Sales & Stock Analysis Table -->
-      <div class="table-card">
+      <!-- EXCEL-STYLE MONTHLY STOCK DETAILS SHEET (FIXED PRODUCTS) -->
+      <div class="table-card ledger-sheet-card">
         <div class="table-toolbar">
-          <div class="toolbar-left" style="display: flex; align-items: center; gap: 10px;">
-            <span class="lulu-title-pill"><img src="${this.selectedStore ? window.RaigonStorage.getStoreLogo(this.selectedStore) : 'assets/images/lulu_logo.png'}" alt="Store Logo"></span>
-            <h3 class="text-lg font-bold">
-              ${this.selectedStore
-        ? `${this.selectedStore} — Sales & Stock Report (${filteredReports.length})`
-        : 'Lulu Mall Sales & Stock Reports'}
-            </h3>
+          <div class="toolbar-left" style="display: flex; align-items: center; gap: 12px;">
+            <span class="lulu-title-pill">
+              <img src="${this.selectedStore ? window.RaigonStorage.getStoreLogo(this.selectedStore) : 'assets/images/lulu_logo.png'}" alt="Store Logo">
+            </span>
+            <div>
+              <h3 class="text-lg font-bold" style="margin: 0;">
+                ${this.selectedStore ? `${this.selectedStore} — Monthly Stock Ledger` : 'All Kerala Lulu — Monthly Stock Ledger'}
+              </h3>
+              <p class="text-xs text-muted" style="margin: 2px 0 0 0;">
+                Fixed ${matrix.products.length} Products • 1, 2 or 3+ Dispatch Bills (PDF) per Month • Month-End Lulu Sales &amp; Return/Damage Sheet
+              </p>
+            </div>
           </div>
-          <div class="toolbar-right" style="display: flex; align-items: center; gap: 8px;">
+
+          <div class="toolbar-right" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-secondary btn-sm ledger-upload-btn"
+              onclick="window.RaigonStoresView.openUploadModal('${editStoreTarget.replace(/'/g, "\\'")}', '${editMonthTarget}')"
+              title="Upload Raigon Dispatch, Lulu Sales, or Return/Damage PDF & Excel bills">
+              <i class="fa-solid fa-cloud-arrow-up" style="color: #2563EB;"></i> Upload PDF / Excel
+            </button>
+            <button type="button" class="btn btn-primary btn-sm"
+              onclick="window.RaigonStoresView.openLedgerModal('${editStoreTarget.replace(/'/g, "\\'")}', '${editMonthTarget}')">
+              <i class="fa-solid fa-file-circle-plus"></i> Update Month Bill
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="window.RaigonDashboardView.exportLedgerExcel()">
+              <i class="fa-solid fa-file-excel" style="color: #10B981;"></i> Export Excel
+            </button>
             ${this.selectedStore ? `
-              <button class="btn btn-sm" style="background: #FCE4E4; color: #EA5455; border: 1px solid #F7C5C5;" onclick="window.RaigonStoresView.confirmDeleteStore('${this.selectedStore.replace(/'/g, "\\'")}')">
+              <button type="button" class="btn btn-sm" style="background: #FCE4E4; color: #EA5455; border: 1px solid #F7C5C5;"
+                onclick="window.RaigonStoresView.confirmDeleteStore('${this.selectedStore.replace(/'/g, "\\'")}')">
                 <i class="fa-solid fa-trash"></i> Delete Store
               </button>
-              <button class="btn btn-secondary btn-sm" onclick="window.RaigonDashboardView.clearStoreFilter()">
-                <i class="fa-solid fa-filter-circle-xmark"></i> Show All Stores
-              </button>
-            ` : ''}
-            ${!this.selectedStore && filteredReports.length > 5 ? `
-              <button class="btn btn-secondary btn-sm" onclick="window.RaigonDashboardView.toggleShowAll()">
-                ${this.showAll ? 'Show Recent 5' : `View All (${filteredReports.length})`} <i class="fa-solid fa-arrow-${this.showAll ? 'up' : 'right'}"></i>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="window.RaigonDashboardView.clearStoreFilter()">
+                <i class="fa-solid fa-layer-group"></i> All Stores
               </button>
             ` : ''}
           </div>
         </div>
 
-        <div class="table-container">
-          <table class="data-table">
+        <!-- Store & Month Filter Bar + Minimal Summary & Slide Strip -->
+        <div class="ledger-controls-bar">
+          <div class="ledger-month-dropdown-wrap">
+            <span class="ledger-group-label">Date / Month</span>
+            <input type="hidden" id="ledgerMonthSelect" value="${this.selectedMonth === 'all' ? 'all' : (this.selectedDateFilter || this.selectedMonth)}"
+              data-allow-all="true" data-compact="true"
+              onchange="window.RaigonDashboardView.setMonthFilter(this.value)">
+            ${this.selectedMonth !== 'all' ? `
+              <button type="button" class="ledger-reset-all-btn"
+                onclick="window.RaigonDashboardView.setMonthFilter('all')"
+                title="Show all ${matrix.months.length} months">
+                <i class="fa-solid fa-rotate-left"></i> All
+              </button>
+            ` : ''}
+          </div>
+
+          <div class="ledger-right-controls">
+            <div class="ledger-kpi-inline">
+              <span class="ledger-kpi-item">Disp <strong>${viewTotals.dispatched}</strong></span>
+              <span class="ledger-kpi-sep"></span>
+              <span class="ledger-kpi-item is-sold">Sold <strong>${viewTotals.sold}</strong></span>
+              <span class="ledger-kpi-sep"></span>
+              <span class="ledger-kpi-item is-return">Return <strong>${viewTotals.returnDmg}</strong></span>
+              <span class="ledger-kpi-sep"></span>
+              <span class="ledger-kpi-item is-bal">Bal <strong>${viewTotals.closingBal}</strong></span>
+              <span class="ledger-kpi-sep"></span>
+              <span class="ledger-kpi-total">₹${viewTotals.salesAmount.toLocaleString('en-IN')}</span>
+            </div>
+            <div id="ledgerToolbarNav" class="ledger-slide-controls" title="Drag table with mouse or click arrows to slide">
+              <button type="button" id="ledgerPrevBtn" class="ledger-slide-btn" onclick="window.RaigonDashboardView.slideLedger(-1)" aria-label="Slide left">
+                <i class="fa-solid fa-chevron-left"></i>
+              </button>
+              <span class="ledger-slide-hint"><i class="fa-solid fa-hand"></i> Slide</span>
+              <button type="button" id="ledgerNextBtn" class="ledger-slide-btn" onclick="window.RaigonDashboardView.slideLedger(1)" aria-label="Slide right">
+                <i class="fa-solid fa-chevron-right"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- EXCEL-STYLE MULTI-MONTH STOCK & SALES GRID -->
+        <div id="excelSheetWrap" class="excel-sheet-wrap ${activeMonths.length === 1 ? 'is-single-month' : 'is-all-months'}">
+          <button type="button" id="ledgerFloatLeftBtn" class="excel-float-arrow excel-float-left"
+            onclick="window.RaigonDashboardView.slideLedger(-1)" aria-label="Slide months left" title="Slide Left">
+            <i class="fa-solid fa-chevron-left"></i>
+          </button>
+          <button type="button" id="ledgerFloatRightBtn" class="excel-float-arrow excel-float-right"
+            onclick="window.RaigonDashboardView.slideLedger(1)" aria-label="Slide months right" title="Slide Right">
+            <i class="fa-solid fa-chevron-right"></i>
+          </button>
+          <div id="excelSheetScroll" class="table-container excel-sheet-scroll">
+          <table class="data-table excel-ledger-table ${activeMonths.length === 1 ? 'is-single-month' : 'is-all-months'}">
             <thead>
-              <tr>
-                <th>Report ID</th>
-                <th>Lulu Store</th>
-                <th>Store Manager</th>
-                <th>Stock</th>
-                <th>Sold</th>
-                <th>Balance</th>
-                <th>Sales</th>
-                <th>Total Sales</th>
-                <th>Status</th>
-                <th style="text-align: center;">Delete</th>
+              <tr class="excel-month-group-row">
+                <th rowspan="2" class="excel-sticky-col excel-items-head">
+                  <div class="excel-items-head-row">
+                    <div>
+                      <div class="excel-items-head-title">Items (${matrix.products.length})</div>
+                      <div class="excel-items-head-sub">Product • SKU • Rate</div>
+                    </div>
+                    <button type="button" class="excel-add-item-btn"
+                      onclick="window.RaigonStoresView.openProductsModal()"
+                      title="Add or manage fixed items across all Lulu stores">
+                      <i class="fa-solid fa-plus"></i> Add Item
+                    </button>
+                  </div>
+                </th>
+                ${activeMonths.map(m => `
+                  <th colspan="${4 + m.dispatchCount}" class="excel-month-banner">
+                    <div class="excel-month-banner-inner">
+                      <span class="excel-month-title">
+                        ${m.label}
+                        <span class="excel-month-bill-count">${m.dispatchCount} ${m.dispatchCount === 1 ? 'Bill' : 'Bills'}</span>
+                      </span>
+                      <div class="excel-month-meta">
+                        <span class="excel-month-sales-text">₹${m.totals.salesAmount.toLocaleString('en-IN')}</span>
+                        <button type="button" class="excel-month-edit-btn"
+                          title="Edit ${m.label} bills for ${editStoreTarget}"
+                          onclick="window.RaigonStoresView.openLedgerModal('${editStoreTarget.replace(/'/g, "\\'")}', '${m.key}')">
+                          <i class="fa-solid fa-pen"></i> Edit
+                        </button>
+                      </div>
+                    </div>
+                  </th>
+                `).join('')}
+              </tr>
+              <tr class="excel-subhead-row">
+                ${activeMonths.map(m => {
+          const showStoreDates = Boolean(this.selectedStore);
+          const sDate = showStoreDates ? window.RaigonStorage.formatShortDateBadge(m.salesDate) : '';
+          const rDate = showStoreDates ? window.RaigonStorage.formatShortDateBadge(m.returnDate) : '';
+          return `
+                  ${Array.from({ length: m.dispatchCount }, (_, i) => {
+            const dDate = showStoreDates ? window.RaigonStorage.formatShortDateBadge(m.dispatchDates?.[i]) : '';
+            const tip = showStoreDates
+              ? `${m.dispatchBills?.[i] || `Dispatch-${i + 1} PDF`}${dDate ? ` • ${dDate}` : ''}`
+              : `Combined Dispatch-${i + 1} across all stores`;
+            return `
+                    <th class="col-dispatch ${i === 0 ? 'col-month-start' : ''}" title="${tip}">
+                      <div>Dispatch-${i + 1}</div>
+                      ${dDate ? `<span class="excel-date-pill is-dispatch"><i class="fa-regular fa-calendar"></i> ${dDate}</span>` : `<small>Raigon PDF</small>`}
+                    </th>`;
+          }).join('')}
+                  <th class="col-sales" title="${showStoreDates ? (m.salesBill || 'Lulu Sales Report') : 'Combined Sold Qty'}">
+                    <div>Sold</div>
+                    ${sDate ? `<span class="excel-date-pill is-sales"><i class="fa-regular fa-calendar"></i> ${sDate}</span>` : `<small>Lulu Report</small>`}
+                  </th>
+                  <th class="col-return" title="${showStoreDates ? (m.returnBill || 'Return / Damage Bill') : 'Combined Return / Damage'}">
+                    <div>Return / Dmg</div>
+                    ${rDate ? `<span class="excel-date-pill is-return"><i class="fa-regular fa-calendar"></i> ${rDate}</span>` : `<small>Items Bill</small>`}
+                  </th>
+                  <th class="col-bal">Closing Bal<br><small>In Store</small></th>
+                  <th class="col-amt">Sales Amt<br><small>Total (₹)</small></th>
+                `;
+        }).join('')}
               </tr>
             </thead>
             <tbody>
-              ${visibleReports.length === 0 ? `
+              ${matrix.products.map(p => `
                 <tr>
-                  <td colspan="10" style="text-align: center; padding: 32px; color: var(--text-muted);">
-                    No Lulu Mall sales reports match your filter.
+                  <td class="excel-sticky-col excel-product-cell">
+                    <div class="excel-prod-meta">
+                      <div class="excel-prod-name" title="${p.name}">${p.name}</div>
+                      <div class="excel-prod-sub">#${p.code} • ₹${p.rate.toLocaleString('en-IN')}</div>
+                    </div>
                   </td>
+                  ${activeMonths.map(m => {
+        const c = m.products[p.code] || {};
+        const balClass = c.closingBal === 0 ? 'cell-zero' : (c.closingBal <= 3 ? 'cell-low' : '');
+        const dispatchCells = Array.from({ length: m.dispatchCount }, (_, i) => {
+          const val = c.dispatches?.[i] || 0;
+          return `<td class="excel-num-cell col-dispatch-val ${i === 0 ? 'col-month-start' : ''}">${val > 0 ? val : '<span class="cell-dash">—</span>'}</td>`;
+        }).join('');
+        return `
+                      ${dispatchCells}
+                      <td class="excel-num-cell col-sales-val">${c.sold}</td>
+                      <td class="excel-num-cell col-return-val ${c.returnDmg > 0 ? 'has-return' : ''}">${c.returnDmg}</td>
+                      <td class="excel-num-cell col-bal-val ${balClass}">${c.closingBal}</td>
+                      <td class="excel-num-cell col-amt-val">₹${Number(c.salesAmount || 0).toLocaleString('en-IN')}</td>
+                    `;
+      }).join('')}
                 </tr>
-              ` : visibleReports.map(rep => {
-            const stock = Number(rep.stockSupplied) || 0;
-            const sold = Number(rep.soldQty) || 0;
-            const balance = Number(rep.balanceStock) || 0;
-            const sellPct = stock > 0 ? Math.min(100, Math.round((sold / stock) * 100)) : 0;
-            const barColor = sellPct >= 75 ? '#10B981' : (sellPct >= 45 ? '#F8CE52' : '#3B82F6');
-            const balanceColor = balance === 0 ? '#EF4444' : (balance <= 5 ? '#F59E0B' : 'var(--text-primary)');
-            const pendingAmt = Number(rep.balanceAmount) || 0;
-            return `
-                  <tr>
-                    <td class="font-bold text-primary">${rep.id}</td>
-                    <td>
-                      <div class="customer-avatar-cell">
-                        <div class="lulu-avatar-badge">
-                          <img src="${rep.storeLogo || window.RaigonStorage.getStoreLogo(rep.storeName)}" alt="${rep.storeName}" class="lulu-logo-img">
-                        </div>
-                        <div>
-                          <div class="font-bold" style="color: var(--text-primary);">${rep.storeName}</div>
-                          <div class="text-xs text-muted">${rep.city || ''}${rep.reportDate ? ' • ' + rep.reportDate : ''}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td>
-                      <div class="font-semibold">${rep.managerName || '—'}</div>
-                      <div class="text-xs text-muted">${rep.storeCode || rep.phone || ''}</div>
-                    </td>
-                    <td class="font-bold">${stock}</td>
-                    <td class="font-bold" style="color: #28C76F;">${sold}</td>
-                    <td class="font-bold" style="color: ${balanceColor};">${balance}</td>
-                    <td>
-                      <div class="sell-rate-cell" title="${sold} of ${stock} frames sold (${sellPct}%)">
-                        <div class="sell-rate-track">
-                          <div class="sell-rate-fill" style="width: ${sellPct}%; background: ${barColor};"></div>
-                        </div>
-                        <span class="sell-rate-pct">${sellPct}%</span>
-                      </div>
-                    </td>
-                    <td>
-                      <div class="font-bold">₹${Number(rep.totalAmount || 0).toLocaleString('en-IN')}</div>
-                      <div class="text-xs ${pendingAmt > 0 ? 'text-warning' : 'text-muted'}" style="${pendingAmt > 0 ? 'color: #E0821D; font-weight: 600;' : ''}">
-                        ${pendingAmt > 0 ? `Due: ₹${pendingAmt.toLocaleString('en-IN')}` : 'Settled'}
-                      </div>
-                    </td>
-                    <td>${this.getStockStatusBadge(rep.stockStatus)}</td>
-                    <td>
-                      <div class="table-actions" style="justify-content: center;">
-                        <button class="action-btn delete" title="Delete ${rep.storeName} (${rep.id})" onclick="window.RaigonStoresView.confirmDelete('${rep.id}', '${rep.storeName.replace(/'/g, "\\'")}')">
-                          <i class="fa-regular fa-trash-can"></i>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                `;
-          }).join('')}
+              `).join('')}
             </tbody>
+            <tfoot>
+              <tr class="excel-total-row">
+                <td class="excel-sticky-col excel-total-label">
+                  <span>TOTAL (${matrix.products.length})</span>
+                </td>
+                ${activeMonths.map(m => `
+                  ${Array.from({ length: m.dispatchCount }, (_, i) => `
+                    <td class="excel-num-cell col-dispatch-val ${i === 0 ? 'col-month-start' : ''}">${m.totals.dispatches?.[i] || 0}</td>
+                  `).join('')}
+                  <td class="excel-num-cell col-sales-val">${m.totals.sold}</td>
+                  <td class="excel-num-cell col-return-val ${m.totals.returnDmg > 0 ? 'has-return' : ''}">${m.totals.returnDmg}</td>
+                  <td class="excel-num-cell col-bal-val">${m.totals.closingBal}</td>
+                  <td class="excel-num-cell col-amt-total">₹${m.totals.salesAmount.toLocaleString('en-IN')}</td>
+                `).join('')}
+              </tr>
+            </tfoot>
           </table>
+          </div>
         </div>
       </div>
 
       ${this.renderSelectedStoreInsights()}
     `;
 
+    const monthSel = document.getElementById('ledgerMonthSelect');
+    if (monthSel && window.RaigonMonthPicker) {
+      window.RaigonMonthPicker.enhance(monthSel, { allowAll: true, compact: true });
+    }
+    this.initLedgerDragScroll();
     requestAnimationFrame(() => this.updateStoreScrollArrows());
     if (!this._resizeBound) {
       this._resizeBound = true;
       window.addEventListener('resize', () => this.updateStoreScrollArrows());
     }
+  }
+
+  slideLedger(direction = 1) {
+    const scroller = document.getElementById('excelSheetScroll');
+    if (!scroller) return;
+    const step = Math.max(320, Math.round((scroller.clientWidth - 260) * 0.78));
+    scroller.scrollBy({
+      left: direction * step,
+      behavior: 'smooth'
+    });
+  }
+
+  updateLedgerScrollUI() {
+    const scroller = document.getElementById('excelSheetScroll');
+    const wrap = document.getElementById('excelSheetWrap');
+    if (!scroller || !wrap) return;
+
+    const maxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+    const canScroll = maxScroll > 6;
+    const atStart = scroller.scrollLeft <= 4;
+    const atEnd = scroller.scrollLeft >= maxScroll - 4;
+
+    wrap.classList.toggle('is-scrollable', canScroll);
+    wrap.classList.toggle('has-scroll-left', canScroll && !atStart);
+    wrap.classList.toggle('has-scroll-right', canScroll && !atEnd);
+
+    const stickyCell = scroller.querySelector('.excel-sticky-col');
+    const floatLeft = document.getElementById('ledgerFloatLeftBtn');
+    if (stickyCell && floatLeft) {
+      floatLeft.style.left = `${stickyCell.offsetWidth + 10}px`;
+    }
+
+    const navBar = document.getElementById('ledgerToolbarNav');
+    const prevBtn = document.getElementById('ledgerPrevBtn');
+    const nextBtn = document.getElementById('ledgerNextBtn');
+    if (navBar) navBar.style.display = canScroll ? 'inline-flex' : 'none';
+    if (prevBtn) prevBtn.disabled = !canScroll || atStart;
+    if (nextBtn) nextBtn.disabled = !canScroll || atEnd;
+  }
+
+  initLedgerDragScroll() {
+    const scroller = document.getElementById('excelSheetScroll');
+    if (!scroller) return;
+
+    let isPointerDown = false;
+    let hasDragged = false;
+    let startX = 0;
+    let startScrollLeft = 0;
+
+    scroller.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest('button, a, input, select, textarea, label')) return;
+      isPointerDown = true;
+      hasDragged = false;
+      startX = e.pageX;
+      startScrollLeft = scroller.scrollLeft;
+    });
+
+    const stopDrag = () => {
+      if (!isPointerDown) return;
+      isPointerDown = false;
+      scroller.classList.remove('is-dragging');
+      if (hasDragged) {
+        setTimeout(() => { hasDragged = false; }, 0);
+      }
+    };
+
+    scroller.addEventListener('mousemove', (e) => {
+      if (!isPointerDown) return;
+      const dx = e.pageX - startX;
+      if (!hasDragged && Math.abs(dx) > 4) {
+        hasDragged = true;
+        scroller.classList.add('is-dragging');
+      }
+      if (hasDragged) {
+        e.preventDefault();
+        scroller.scrollLeft = startScrollLeft - dx * 1.15;
+      }
+    });
+
+    if (this._ledgerMouseUpHandler) {
+      window.removeEventListener('mouseup', this._ledgerMouseUpHandler);
+    }
+    this._ledgerMouseUpHandler = stopDrag;
+    window.addEventListener('mouseup', this._ledgerMouseUpHandler);
+    scroller.addEventListener('mouseleave', stopDrag);
+
+    scroller.addEventListener('click', (e) => {
+      if (hasDragged) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+
+    scroller.addEventListener('wheel', (e) => {
+      if (e.shiftKey && Math.abs(e.deltaY) > 0) {
+        e.preventDefault();
+        scroller.scrollLeft += e.deltaY;
+      }
+    }, { passive: false });
+
+    scroller.addEventListener('scroll', () => this.updateLedgerScrollUI(), { passive: true });
+
+    if (this._ledgerResizeHandler) {
+      window.removeEventListener('resize', this._ledgerResizeHandler);
+    }
+    this._ledgerResizeHandler = () => this.updateLedgerScrollUI();
+    window.addEventListener('resize', this._ledgerResizeHandler);
+
+    requestAnimationFrame(() => this.updateLedgerScrollUI());
   }
 
   renderSelectedStoreInsights() {
@@ -505,19 +812,6 @@ class DashboardView {
           </div>
         </div>
       </section>
-    `;
-  }
-
-  getStockStatusBadge(status) {
-    let badgeClass = 'badge-completed';
-    if (status === 'Low Stock') badgeClass = 'badge-pending';
-    if (status === 'Restock Needed') badgeClass = 'badge-cancelled';
-    if (status === 'In Stock') badgeClass = 'badge-completed';
-
-    return `
-      <span class="badge ${badgeClass}">
-        <span class="badge-dot"></span> ${status || 'In Stock'}
-      </span>
     `;
   }
 }

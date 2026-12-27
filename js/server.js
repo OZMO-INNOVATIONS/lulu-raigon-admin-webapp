@@ -33,7 +33,15 @@ class RaigonServerClient {
     } catch (e) {
       // ignore
     }
-    return { shops: [], branches: [], invoices: [], salesReports: [], adjustments: [] };
+    return {
+      shops: [],
+      branches: [],
+      invoices: [],
+      salesReports: [],
+      adjustments: [],
+      frameMaterials: [],
+      fixedProducts: []
+    };
   }
 
   saveCache() {
@@ -63,12 +71,14 @@ class RaigonServerClient {
     this.syncing = true;
     this.lastError = null;
     try {
-      const [shops, branches, invoices, salesReports, adjustments] = await Promise.all([
+      const [shops, branches, invoices, salesReports, adjustments, frameMaterials, fixedProducts] = await Promise.all([
         this.request('shops?select=*&order=created_at.asc'),
         this.request('branches?select=*&order=created_at.asc'),
         this.request('invoices?select=*&order=uploaded_at.desc'),
         this.request('sales_reports?select=*&order=uploaded_at.desc'),
-        this.request('adjustments?select=*&order=created_at.desc')
+        this.request('adjustments?select=*&order=created_at.desc'),
+        this.request('frame_materials?select=*&order=created_at.asc').catch(() => []),
+        this.request('fixed_products?select=*&order=created_at.asc').catch(() => [])
       ]);
 
       this.state = {
@@ -76,7 +86,9 @@ class RaigonServerClient {
         branches: branches || [],
         invoices: invoices || [],
         salesReports: salesReports || [],
-        adjustments: adjustments || []
+        adjustments: adjustments || [],
+        frameMaterials: frameMaterials || [],
+        fixedProducts: fixedProducts || []
       };
 
       this.saveCache();
@@ -391,6 +403,77 @@ class RaigonServerClient {
       ...adjIds.map(id => this.deleteRow('adjustments', id).catch(() => {}))
     ]);
     await this.deleteRow('branches', branch.id).catch(() => {});
+    this.notify();
+  }
+
+  getReturnsForStore(storeName) {
+    const branch = this.findBranchForStore(storeName);
+    if (!branch) return [];
+    return this.state.adjustments.filter(a => a.branch_id === branch.id);
+  }
+
+  async addReturnAdjustment(adj) {
+    this.state.adjustments.unshift(adj);
+    this.saveCache();
+    await this.upsert('adjustments', adj);
+    this.notify();
+    return adj;
+  }
+
+  async deleteAdjustment(adjId) {
+    this.state.adjustments = this.state.adjustments.filter(a => a.id !== adjId);
+    this.saveCache();
+    await this.deleteRow('adjustments', adjId);
+    this.notify();
+  }
+
+  async clearReturnsForStore(storeName) {
+    const branch = this.findBranchForStore(storeName);
+    if (!branch) return;
+    const ids = this.state.adjustments.filter(a => a.branch_id === branch.id).map(a => a.id);
+    this.state.adjustments = this.state.adjustments.filter(a => a.branch_id !== branch.id);
+    this.saveCache();
+    await Promise.all(ids.map(id => this.deleteRow('adjustments', id).catch(() => {})));
+    this.notify();
+  }
+
+  async upsertMaterial(row) {
+    const idx = this.state.frameMaterials.findIndex(m => m.id === row.id);
+    if (idx >= 0) {
+      this.state.frameMaterials[idx] = row;
+    } else {
+      this.state.frameMaterials.unshift(row);
+    }
+    this.saveCache();
+    await this.upsert('frame_materials', row);
+    this.notify();
+    return row;
+  }
+
+  async deleteMaterial(id) {
+    this.state.frameMaterials = this.state.frameMaterials.filter(m => m.id !== id);
+    this.saveCache();
+    await this.deleteRow('frame_materials', id);
+    this.notify();
+  }
+
+  async upsertFixedProduct(row) {
+    const idx = this.state.fixedProducts.findIndex(p => p.id === row.id || p.code === row.code);
+    if (idx >= 0) {
+      this.state.fixedProducts[idx] = row;
+    } else {
+      this.state.fixedProducts.push(row);
+    }
+    this.saveCache();
+    await this.upsert('fixed_products', row);
+    this.notify();
+    return row;
+  }
+
+  async deleteFixedProduct(id) {
+    this.state.fixedProducts = this.state.fixedProducts.filter(p => p.id !== id);
+    this.saveCache();
+    await this.deleteRow('fixed_products', id);
     this.notify();
   }
 }

@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 
   <!-- Main Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=5.4">
+  <link rel="stylesheet" href="css/styles.css?v=7.6">
   <script>
     (function () {
       try {
@@ -91,10 +91,10 @@
               </div>
             </div>
 
-              <button type="submit" class="login-btn-primary" style="margin-top: 8px;">
-                <span>Sign In to Workshop</span>
-                <i class="fa-solid fa-arrow-right-to-bracket login-btn-icon"></i>
-              </button>
+            <button type="submit" class="login-btn-primary" style="margin-top: 8px;">
+              <span>Sign In to Workshop</span>
+              <i class="fa-solid fa-arrow-right-to-bracket login-btn-icon"></i>
+            </button>
           </form>
         </div>
       </div>
@@ -124,6 +124,10 @@
             <a href="#" class="nav-item" data-view="compare">
               <i class="fa-solid fa-code-compare"></i>
               <span class="nav-text">Report Compare</span>
+            </a>
+            <a href="#" class="nav-item" data-view="materials">
+              <i class="fa-solid fa-layer-group"></i>
+              <span class="nav-text">Frames Material Stock</span>
             </a>
           </nav>
         </div>
@@ -172,6 +176,7 @@
         </div>
         <div id="dashboardView" class="view-section active"></div>
         <div id="compareView" class="view-section"></div>
+        <div id="materialsView" class="view-section"></div>
       </main>
     </div>
   </div>
@@ -253,28 +258,372 @@
     </form>
   </div>
 
-
-  <!-- CONFIRMATION DIALOG MODAL -->
-  <div id="confirmModal" class="modal-overlay">
-    <div class="modal-card" style="max-width: 440px;">
+  <!-- UPDATE MONTHLY DISPATCH & SALES BILL MODAL -->
+  <div id="ledgerModal" class="modal-overlay">
+    <form id="ledgerForm" class="modal-card" style="max-width: 820px;"
+      onsubmit="window.RaigonStoresView.saveLedgerForm(event)">
       <div class="modal-header">
-        <h3 id="confirmModalTitle" class="modal-title font-bold">Confirm Action</h3>
-        <button class="modal-close-btn" onclick="window.RaigonModal.close('confirmModal')"><i
+        <div class="flex items-center gap-3">
+          <div class="lulu-avatar-badge" style="width: 38px; height: 38px;">
+            <i class="fa-solid fa-file-invoice" style="color: var(--primary); font-size: 16px;"></i>
+          </div>
+          <div>
+            <h3 class="modal-title font-bold">Update Monthly Stock &amp; Sales Bills</h3>
+            <p class="text-xs text-muted" style="margin-top: 1px;">Choose 1, 2, 3 or more Raigon Dispatch PDFs,
+              Month-End Lulu Sales &amp; Return/Damage</p>
+          </div>
+        </div>
+        <button type="button" class="modal-close-btn" onclick="window.RaigonModal.close('ledgerModal')"><i
             class="fa-solid fa-xmark"></i></button>
       </div>
-      <div class="modal-body">
-        <p id="confirmModalMessage" class="text-base">Are you sure you want to proceed?</p>
+
+      <div class="modal-body" style="padding: 18px 22px;">
+        <div class="form-grid" style="gap: 14px; margin-bottom: 12px;">
+          <div class="col-6 form-group">
+            <label class="form-label">Lulu Store</label>
+            <select id="ledgerModalStore" class="form-select"
+              onchange="window.RaigonStoresView.populateLedgerModalRows()"></select>
+          </div>
+          <div class="col-6 form-group">
+            <label class="form-label">Date (Day / Month / Year)</label>
+            <input type="text" id="ledgerModalMonth" data-rg-calendar="true"
+              onchange="window.RaigonStoresView.populateLedgerModalRows()" required>
+          </div>
+        </div>
+
+        <!-- AUTO-FILL UPLOAD SECTION (PDF & EXCEL) -->
+        <div id="ledgerAutofillPanel" class="ledger-autofill-panel">
+          <div class="ledger-autofill-head">
+            <span><i class="fa-solid fa-wand-magic-sparkles" style="color: var(--primary);"></i> Upload Bills to
+              Auto-Fill Table</span>
+            <span class="ledger-autofill-sub">Reads SKU &amp; qty from PDF / Excel automatically</span>
+          </div>
+          <div class="ledger-autofill-grid">
+            <label class="ledger-upload-dropzone drop-dispatch" for="ledgerUploadDispatchPdfs">
+              <input type="file" id="ledgerUploadDispatchPdfs" accept=".pdf" multiple hidden
+                onchange="window.RaigonStoresView.handleDispatchPdfUpload(this.files); this.value='';">
+              <div class="ledger-drop-icon"><i class="fa-solid fa-file-pdf"></i></div>
+              <div class="ledger-drop-text">
+                <strong>Dispatch PDF(s)</strong>
+                <span id="ledgerDispatchUploadStatus">Drop or select 1–3+ PDFs</span>
+              </div>
+            </label>
+
+            <label class="ledger-upload-dropzone drop-sales" for="ledgerUploadSalesExcel">
+              <input type="file" id="ledgerUploadSalesExcel" accept=".xlsx,.xls,.csv" hidden
+                onchange="window.RaigonStoresView.handleSalesExcelUpload(this.files); this.value='';">
+              <div class="ledger-drop-icon"><i class="fa-solid fa-file-excel"></i></div>
+              <div class="ledger-drop-text">
+                <strong>Lulu Sales Excel</strong>
+                <span id="ledgerSalesUploadStatus">Upload .xlsx / .csv</span>
+              </div>
+            </label>
+
+            <label class="ledger-upload-dropzone drop-return" for="ledgerUploadReturnFile">
+              <input type="file" id="ledgerUploadReturnFile" accept=".pdf,.xlsx,.xls,.csv" hidden
+                onchange="window.RaigonStoresView.handleReturnFileUpload(this.files); this.value='';">
+              <div class="ledger-drop-icon"><i class="fa-solid fa-rotate-left"></i></div>
+              <div class="ledger-drop-text">
+                <strong>Return / Damage</strong>
+                <span id="ledgerReturnUploadStatus">Upload PDF or Excel</span>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="ledger-dispatch-count-bar">
+          <span class="ledger-dispatch-count-label"><i class="fa-solid fa-file-pdf" style="color: #2563EB;"></i>
+            Dispatch Bills in Month:</span>
+          <div id="ledgerDispatchCountBtns" class="ledger-dispatch-count-btns"></div>
+        </div>
+
+        <div id="ledgerBillRefsGrid" class="ledger-bill-refs"></div>
+
+        <div class="table-container"
+          style="margin-top: 12px; max-height: 360px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 12px;">
+          <table class="data-table ledger-modal-table" style="min-width: 620px;">
+            <thead id="ledgerModalHead"></thead>
+            <tbody id="ledgerModalRows"></tbody>
+          </table>
+        </div>
       </div>
+
+      <div class="modal-footer" style="justify-content: space-between; flex-wrap: wrap;">
+        <div id="ledgerModalTotalSales" class="text-xs text-muted"></div>
+        <div class="flex items-center gap-2">
+          <button type="button" class="btn btn-secondary"
+            onclick="window.RaigonModal.close('ledgerModal')">Cancel</button>
+          <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save Month
+            Sheet</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+
+  <!-- UPLOAD PDF / EXCEL AUTO-FILL MODAL (SAME 3-CARD UI) -->
+  <div id="uploadLedgerModal" class="modal-overlay">
+    <form id="uploadLedgerForm" class="modal-card" style="max-width: 780px;"
+      onsubmit="window.RaigonStoresView.applyUploadModalToLedger(event)">
+      <div class="modal-header">
+        <div class="flex items-center gap-3">
+          <div class="lulu-avatar-badge" style="width: 38px; height: 38px;">
+            <i class="fa-solid fa-cloud-arrow-up" style="color: #2563EB; font-size: 16px;"></i>
+          </div>
+          <div>
+            <h3 class="modal-title font-bold">Upload Monthly Reports (PDF / Excel)</h3>
+            <p class="text-xs text-muted" style="margin-top: 1px;">Upload PDF or Excel bills for Dispatch, Lulu Sales,
+              and Return/Damage reconciliation</p>
+          </div>
+        </div>
+        <button type="button" class="modal-close-btn" onclick="window.RaigonModal.close('uploadLedgerModal')"><i
+            class="fa-solid fa-xmark"></i></button>
+      </div>
+
+      <div class="modal-body" style="padding: 18px 22px;">
+        <div class="form-grid" style="gap: 14px; margin-bottom: 14px;">
+          <div class="col-6 form-group">
+            <label class="form-label">Lulu Store</label>
+            <select id="uploadModalStore" class="form-select"
+              onchange="window.RaigonStoresView.refreshUploadModalState()"></select>
+          </div>
+          <div class="col-6 form-group">
+            <label class="form-label">Date (Day / Month / Year)</label>
+            <input type="text" id="uploadModalMonth" data-rg-calendar="true"
+              onchange="window.RaigonStoresView.refreshUploadModalState()" required>
+          </div>
+        </div>
+
+        <div id="uploadModalCardsGrid" class="compare-upload-grid modal-upload-stack"></div>
+        <div id="uploadModalSummary" class="upload-modal-summary"></div>
+      </div>
+
+      <div class="modal-footer" style="justify-content: space-between; flex-wrap: wrap;">
+        <button type="button" class="btn btn-secondary btn-sm"
+          onclick="window.RaigonStoresView.reviewUploadInLedgerModal()">
+          <i class="fa-solid fa-table-list"></i> Review &amp; Edit Numbers
+        </button>
+        <div class="flex items-center gap-2">
+          <button type="button" class="btn btn-secondary"
+            onclick="window.RaigonModal.close('uploadLedgerModal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">
+            <i class="fa-solid fa-check"></i> Apply &amp; Save to Table
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <!-- MANAGE / ADD FIXED PRODUCT MODAL (ALL STORES) -->
+  <div id="productsModal" class="modal-overlay">
+    <div class="modal-card" style="max-width: 640px;">
+      <div class="modal-header">
+        <div class="flex items-center gap-3">
+          <div class="lulu-avatar-badge" style="width: 38px; height: 38px;">
+            <i class="fa-solid fa-boxes-stacked" style="color: var(--primary); font-size: 16px;"></i>
+          </div>
+          <div>
+            <h3 class="modal-title font-bold">Fixed Products (All Lulu Stores)</h3>
+            <p class="text-xs text-muted" style="margin-top: 1px;">Items added here automatically sync across every Lulu
+              Mall store</p>
+          </div>
+        </div>
+        <button type="button" class="modal-close-btn" onclick="window.RaigonModal.close('productsModal')"><i
+            class="fa-solid fa-xmark"></i></button>
+      </div>
+
+      <div class="modal-body" style="padding: 18px 22px;">
+        <div class="prod-mode-tabs">
+          <button type="button" id="prodTabManualBtn" class="prod-mode-tab active"
+            onclick="window.RaigonStoresView.switchProductsModalTab('manual')">
+            <i class="fa-solid fa-keyboard"></i> Manual Add
+          </button>
+          <button type="button" id="prodTabImportBtn" class="prod-mode-tab"
+            onclick="window.RaigonStoresView.switchProductsModalTab('import')">
+            <i class="fa-solid fa-file-import"></i> Collect from PDF / Excel
+          </button>
+        </div>
+
+        <div id="prodManualSection">
+          <form id="addProductForm" class="fixed-prod-form"
+            onsubmit="window.RaigonStoresView.saveNewFixedProduct(event)">
+            <div class="form-grid" style="gap: 10px;">
+              <div class="col-6 form-group" style="margin-bottom: 0;">
+                <label class="form-label">Product Name *</label>
+                <input type="text" id="newProdName" class="form-input" placeholder="e.g. HW P/Frame Raigon 16×20"
+                  required>
+              </div>
+              <div class="col-6 form-group" style="margin-bottom: 0;">
+                <label class="form-label">SKU Code *</label>
+                <input type="text" id="newProdCode" class="form-input" placeholder="e.g. 2994120" required>
+              </div>
+              <div class="col-6 form-group" style="margin-bottom: 0;">
+                <label class="form-label">Unit Rate (₹) *</label>
+                <input type="number" min="1" id="newProdRate" class="form-input" placeholder="e.g. 1150" required>
+              </div>
+              <div class="col-6 form-group" style="margin-bottom: 0;">
+                <label class="form-label">Frame Size</label>
+                <input type="text" id="newProdSize" class="form-input" placeholder="e.g. 16 × 20 inch">
+              </div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; margin-top: 10px;">
+              <button type="submit" class="btn btn-primary btn-sm">
+                <i class="fa-solid fa-plus"></i> Add Product to All Stores
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div id="prodImportSection" style="display: none;">
+          <div class="prod-import-panel">
+            <label class="ledger-upload-dropzone prod-import-dropzone" for="prodCatalogFileInput"
+              ondragover="event.preventDefault(); this.classList.add('is-dragover');"
+              ondragleave="this.classList.remove('is-dragover');"
+              ondrop="event.preventDefault(); this.classList.remove('is-dragover'); window.RaigonStoresView.handleProductsFileUpload(event.dataTransfer.files);">
+              <input type="file" id="prodCatalogFileInput" accept=".pdf,application/pdf,.xlsx,.xls,.csv" hidden
+                onchange="window.RaigonStoresView.handleProductsFileUpload(this.files); this.value='';">
+              <div class="ledger-drop-icon" style="background: rgba(37, 99, 235, 0.12); color: #2563EB;">
+                <i class="fa-solid fa-cloud-arrow-up"></i>
+              </div>
+              <div class="ledger-drop-text">
+                <strong>Upload Raigon Product List / Invoice (PDF or Excel)</strong>
+                <span id="prodImportFileStatus">Drag &amp; drop or click to extract Name, SKU Code, Rate &amp; Size
+                  automatically</span>
+              </div>
+            </label>
+            <div id="prodImportPreview"></div>
+          </div>
+        </div>
+
+        <div class="fixed-prod-list-head">
+          <span>Active Fixed Catalog</span>
+          <span id="fixedProductsCountBadge" class="fixed-prod-count-pill">10 Items</span>
+        </div>
+        <div id="fixedProductsList" class="fixed-prod-list"></div>
+      </div>
+
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary"
-          onclick="window.RaigonModal.close('confirmModal')">Cancel</button>
-        <button id="confirmModalBtn" type="button" class="btn btn-danger">Confirm</button>
+          onclick="window.RaigonModal.close('productsModal')">Done</button>
       </div>
     </div>
   </div>
 
-  <!-- TOAST NOTIFICATION CONTAINER -->
-  <div id="toastContainer" class="toast-container"></div>
+  <!-- ADD / EDIT FRAME MATERIAL MODAL -->
+  <div id="materialModal" class="modal-overlay">
+    <form id="materialForm" class="modal-card" style="max-width: 640px;"
+      onsubmit="window.RaigonMaterialsView.saveMaterialForm(event)">
+      <input type="hidden" id="matFormId">
+      <div class="modal-header">
+        <div class="flex items-center gap-3">
+          <div class="lulu-avatar-badge" style="width: 38px; height: 38px;">
+            <i class="fa-solid fa-layer-group" style="color: var(--primary); font-size: 16px;"></i>
+          </div>
+          <div>
+            <h3 id="matFormTitle" class="modal-title font-bold">Add New Frame Material</h3>
+            <p class="text-xs text-muted" style="margin-top: 1px;">Track workshop raw material stock balance &amp;
+              out-of-stock dates</p>
+          </div>
+        </div>
+        <button type="button" class="modal-close-btn" onclick="window.RaigonModal.close('materialModal')"><i
+            class="fa-solid fa-xmark"></i></button>
+      </div>
+
+      <div class="modal-body" style="padding: 18px 22px;">
+        <div class="form-grid" style="gap: 12px;">
+          <div class="col-6 form-group">
+            <label class="form-label">Material Name *</label>
+            <input type="text" id="matFormName" class="form-input" placeholder="e.g. Teakwood Moulding 20×30" required>
+          </div>
+          <div class="col-6 form-group">
+            <label class="form-label">Material Code</label>
+            <input type="text" id="matFormCode" class="form-input" placeholder="e.g. MAT-109">
+          </div>
+          <div class="col-6 form-group">
+            <label class="form-label">Category</label>
+            <select id="matFormCategory" class="form-select">
+              <option value="Frame Moulding">Frame Moulding</option>
+              <option value="Glass & Acrylic">Glass &amp; Acrylic</option>
+              <option value="Mount & Backing">Mount &amp; Backing</option>
+              <option value="Hardware & Trim">Hardware &amp; Trim</option>
+              <option value="Finish & Wrap">Finish &amp; Wrap</option>
+            </select>
+          </div>
+          <div class="col-6 form-group">
+            <label class="form-label">Size / Spec</label>
+            <input type="text" id="matFormSpec" class="form-input" placeholder="e.g. 2.5 inch • Matte">
+          </div>
+          <div class="col-3 form-group">
+            <label class="form-label">Unit</label>
+            <input type="text" id="matFormUnit" class="form-input" value="pcs"
+              oninput="window.RaigonMaterialsView.updateMaterialModalPreview()">
+          </div>
+          <div class="col-3 form-group">
+            <label class="form-label">Stock In *</label>
+            <input type="number" min="0" id="matFormStockIn" class="form-input" required
+              oninput="window.RaigonMaterialsView.updateMaterialModalPreview()">
+          </div>
+          <div class="col-3 form-group">
+            <label class="form-label">Used *</label>
+            <input type="number" min="0" id="matFormUsed" class="form-input" required
+              oninput="window.RaigonMaterialsView.updateMaterialModalPreview()">
+          </div>
+          <div class="col-3 form-group">
+            <label class="form-label">Min Alert</label>
+            <input type="number" min="0" id="matFormMinAlert" class="form-input" value="15"
+              oninput="window.RaigonMaterialsView.updateMaterialModalPreview()">
+          </div>
+          <div class="col-6 form-group">
+            <label class="form-label">Last Restock Date</label>
+            <input type="text" id="matFormRestockDate" data-rg-calendar="true">
+          </div>
+          <div class="col-6 form-group">
+            <label class="form-label">Out of Stock Date (If 0 Bal)</label>
+            <input type="text" id="matFormOutDate" data-rg-calendar="true">
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer" style="justify-content: space-between; flex-wrap: wrap;">
+        <div id="matFormLivePreview" class="text-xs text-muted"></div>
+        <div class="flex items-center gap-2">
+          <button type="button" class="btn btn-secondary"
+            onclick="window.RaigonModal.close('materialModal')">Cancel</button>
+          <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save Material</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <!-- QUICK RESTOCK MATERIAL MODAL -->
+  <div id="restockMaterialModal" class="modal-overlay">
+    <form id="restockMaterialForm" class="modal-card" style="max-width: 440px;"
+      onsubmit="window.RaigonMaterialsView.saveRestockForm(event)">
+      <input type="hidden" id="restockMatId">
+      <div class="modal-header">
+        <h3 class="modal-title font-bold">Restock Material</h3>
+        <button type="button" class="modal-close-btn" onclick="window.RaigonModal.close('restockMaterialModal')"><i
+            class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body" style="padding: 18px 22px;">
+        <div id="restockMatName" class="font-bold" style="color: var(--text-primary); font-size: 14px;"></div>
+        <div id="restockMatMeta" class="text-xs text-muted" style="margin-bottom: 14px;"></div>
+        <div class="form-group">
+          <label class="form-label">Add Stock Quantity *</label>
+          <input type="number" min="1" id="restockMatQty" class="form-input" required>
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label">Restock Date</label>
+          <input type="text" id="restockMatDate" data-rg-calendar="true">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary"
+          onclick="window.RaigonModal.close('restockMaterialModal')">Cancel</button>
+        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-plus"></i> Add Stock</button>
+      </div>
+    </form>
+  </div>
 
   <!-- INVOICE PDF PREVIEW & CONFIRM MODAL -->
   <div id="invoicePreviewModal" class="modal-overlay">
@@ -368,6 +717,28 @@
     </form>
   </div>
 
+  <!-- CONFIRMATION DIALOG MODAL -->
+  <div id="confirmModal" class="modal-overlay">
+    <div class="modal-card" style="max-width: 440px;">
+      <div class="modal-header">
+        <h3 id="confirmModalTitle" class="modal-title font-bold">Confirm Action</h3>
+        <button class="modal-close-btn" onclick="window.RaigonModal.close('confirmModal')"><i
+            class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <p id="confirmModalMessage" class="text-base">Are you sure you want to proceed?</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary"
+          onclick="window.RaigonModal.close('confirmModal')">Cancel</button>
+        <button id="confirmModalBtn" type="button" class="btn btn-danger">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION CONTAINER -->
+  <div id="toastContainer" class="toast-container"></div>
+
 
   <!-- ==========================================================================
        4. JAVASCRIPT MODULE SCRIPTS
@@ -376,15 +747,18 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 
-  <script src="js/server.js?v=1"></script>
-  <script src="js/storage.js?v=4"></script>
+  <script src="js/server.js?v=2"></script>
+  <script src="js/storage.js?v=13"></script>
   <script src="js/components/toast.js"></script>
   <script src="js/components/modal.js"></script>
   <script src="js/components/select2.js"></script>
-  <script src="js/components/notifications.js"></script>
-  <script src="js/components/reportCompare.js?v=3"></script>
-  <script src="js/views/dashboard.js?v=6"></script>
-  <script src="js/views/stores.js?v=2"></script>
+  <script src="js/components/monthPicker.js?v=2"></script>
+  <script src="js/components/fileParser.js?v=1"></script>
+  <script src="js/components/notifications.js?v=2"></script>
+  <script src="js/components/reportCompare.js?v=5"></script>
+  <script src="js/views/dashboard.js?v=19"></script>
+  <script src="js/views/stores.js?v=12"></script>
+  <script src="js/views/materials.js?v=2"></script>
   <script src="js/app.js?v=7"></script>
 </body>
 

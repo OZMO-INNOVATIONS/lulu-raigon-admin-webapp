@@ -93,20 +93,17 @@ class VuexyNotifications {
   getRestockStores() {
     if (!window.RaigonStorage) return [];
     const summaries = window.RaigonStorage.getStoreSummaries();
-    const reports = window.RaigonStorage.getStoreReports();
 
     return summaries
       .map(s => {
-        const hasZeroCounter = reports.some(r => r.storeName === s.storeName && (Number(r.balanceStock) || 0) === 0);
         const sellPct = s.totalStock > 0 ? Math.min(100, Math.round((s.totalSold / s.totalStock) * 100)) : 0;
-        const storeRep = reports.find(r => r.storeName === s.storeName);
         const suggestedQty = s.totalBalance <= 5 ? 25 : (s.totalBalance <= 12 ? 15 : 10);
         return {
           ...s,
-          hasZeroCounter,
+          hasZeroCounter: Boolean(s.hasZeroProduct),
           sellPct,
           suggestedQty,
-          managerName: storeRep?.managerName || 'Store Team'
+          managerName: s.managerName || 'Store Team'
         };
       })
       .filter(s => s.totalBalance <= 12 || s.hasZeroCounter)
