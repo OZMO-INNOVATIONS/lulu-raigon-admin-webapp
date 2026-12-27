@@ -311,7 +311,7 @@ class MaterialsView {
     }
   }
 
-  saveMaterialForm(e) {
+  async saveMaterialForm(e) {
     if (e) e.preventDefault();
     const id = document.getElementById('matFormId')?.value.trim() || '';
     const code = document.getElementById('matFormCode')?.value.trim() || '';
@@ -326,12 +326,13 @@ class MaterialsView {
     const outOfStockDate = document.getElementById('matFormOutDate')?.value.trim() || '';
 
     try {
-      const saved = window.RaigonStorage.saveFrameMaterial({
+      const saved = await window.RaigonStorage.saveFrameMaterial({
         id, code, name, category, spec, unit, stockIn, used, minAlert, lastRestockDate, outOfStockDate
       });
+      const bal = Math.max(0, (saved.stock_in ?? stockIn) - (saved.used ?? used));
       window.RaigonModal.close('materialModal');
       this.render();
-      window.RaigonToast.show(`Saved "${saved.name}" (${saved.balance} ${saved.unit} balance)!`, 'success');
+      window.RaigonToast.show(`Saved "${saved.name}" (${bal} ${saved.unit} balance)!`, 'success');
     } catch (err) {
       window.RaigonToast.show(err.message || 'Could not save material.', 'error');
     }
@@ -358,17 +359,18 @@ class MaterialsView {
     setTimeout(() => document.getElementById('restockMatQty')?.focus(), 80);
   }
 
-  saveRestockForm(e) {
+  async saveRestockForm(e) {
     if (e) e.preventDefault();
     const id = document.getElementById('restockMatId')?.value;
     const addQty = Math.max(1, parseInt(document.getElementById('restockMatQty')?.value, 10) || 0);
     const dateIso = document.getElementById('restockMatDate')?.value.trim() || '';
 
-    const updated = window.RaigonStorage.restockFrameMaterial(id, addQty, dateIso);
+    const updated = await window.RaigonStorage.restockFrameMaterial(id, addQty, dateIso);
     window.RaigonModal.close('restockMaterialModal');
     this.render();
     if (updated) {
-      window.RaigonToast.show(`Restocked +${addQty} ${updated.unit} for ${updated.name} (New Bal: ${updated.balance})!`, 'success');
+      const bal = Math.max(0, (updated.stock_in ?? 0) - (updated.used ?? 0));
+      window.RaigonToast.show(`Restocked +${addQty} ${updated.unit} for ${updated.name} (New Bal: ${bal})!`, 'success');
     }
   }
 
@@ -380,8 +382,8 @@ class MaterialsView {
       message: `Remove "${item.name}" (${item.code}) from Workshop Material Stock?`,
       confirmText: 'Delete',
       confirmClass: 'btn-danger',
-      onConfirm: () => {
-        window.RaigonStorage.deleteFrameMaterial(id);
+      onConfirm: async () => {
+        await window.RaigonStorage.deleteFrameMaterial(id);
         this.render();
         window.RaigonToast.show(`Removed "${item.name}".`, 'warning');
       }
