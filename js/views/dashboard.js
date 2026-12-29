@@ -8,15 +8,23 @@ class DashboardView {
     this.selectedStore = '';
     this.selectedMonth = 'all'; // 'all' | 'YYYY-MM'
     this.selectedDateFilter = 'all'; // 'all' | 'YYYY-MM-DD'
+    this.showAllDemand = false;
   }
 
   filterByStore(storeName) {
     this.selectedStore = this.selectedStore === storeName ? '' : storeName;
+    this.showAllDemand = false;
     this.render();
   }
 
   clearStoreFilter() {
     this.selectedStore = '';
+    this.showAllDemand = false;
+    this.render();
+  }
+
+  toggleDemandMore() {
+    this.showAllDemand = !this.showAllDemand;
     this.render();
   }
 
@@ -247,6 +255,7 @@ class DashboardView {
   }
 
   render() {
+    const prevStoresScrollLeft = document.getElementById('metricsStoresScroll')?.scrollLeft || 0;
     const stats = window.RaigonStorage.getDashboardStats();
     const matrix = window.RaigonStorage.getLedgerMatrix(this.selectedStore);
     const visibleMonths = this.selectedMonth === 'all'
@@ -394,6 +403,8 @@ class DashboardView {
         </div>
       </div>
 
+      ${this.renderSelectedStoreInsights()}
+
       <!-- EXCEL-STYLE MONTHLY STOCK DETAILS SHEET (FIXED PRODUCTS) -->
       <div class="table-card ledger-sheet-card">
         <div class="table-toolbar">
@@ -416,10 +427,6 @@ class DashboardView {
               onclick="window.RaigonStoresView.openUploadModal('${editStoreTarget.replace(/'/g, "\\'")}', '${editMonthTarget}')"
               title="Upload Raigon Dispatch, Lulu Sales, or Return/Damage PDF & Excel bills">
               <i class="fa-solid fa-cloud-arrow-up" style="color: #2563EB;"></i> Upload PDF / Excel
-            </button>
-            <button type="button" class="btn btn-primary btn-sm"
-              onclick="window.RaigonStoresView.openLedgerModal('${editStoreTarget.replace(/'/g, "\\'")}', '${editMonthTarget}')">
-              <i class="fa-solid fa-file-circle-plus"></i> Update Month Bill
             </button>
             <button type="button" class="btn btn-secondary btn-sm" onclick="window.RaigonDashboardView.exportLedgerExcel()">
               <i class="fa-solid fa-file-excel" style="color: #10B981;"></i> Export Excel
@@ -600,8 +607,6 @@ class DashboardView {
           </div>
         </div>
       </div>
-
-      ${this.renderSelectedStoreInsights()}
     `;
 
     const monthSel = document.getElementById('ledgerMonthSelect');
@@ -609,7 +614,16 @@ class DashboardView {
       window.RaigonMonthPicker.enhance(monthSel, { allowAll: true, compact: true });
     }
     this.initLedgerDragScroll();
-    requestAnimationFrame(() => this.updateStoreScrollArrows());
+    const restoredTrack = document.getElementById('metricsStoresScroll');
+    if (restoredTrack && prevStoresScrollLeft > 0) {
+      restoredTrack.scrollLeft = prevStoresScrollLeft;
+    }
+    requestAnimationFrame(() => {
+      if (restoredTrack && prevStoresScrollLeft > 0) {
+        restoredTrack.scrollLeft = prevStoresScrollLeft;
+      }
+      this.updateStoreScrollArrows();
+    });
     if (!this._resizeBound) {
       this._resizeBound = true;
       window.addEventListener('resize', () => this.updateStoreScrollArrows());
@@ -630,6 +644,32 @@ class DashboardView {
     const scroller = document.getElementById('excelSheetScroll');
     const wrap = document.getElementById('excelSheetWrap');
     if (!scroller || !wrap) return;
+
+    // Measure first header row height for exact sticky second header offset
+    const table = scroller.querySelector('.excel-ledger-table');
+    const groupRow = table?.querySelector('thead tr.excel-month-group-row');
+    if (table && groupRow) {
+      const gh = Math.round(groupRow.getBoundingClientRect().height);
+      if (gh > 0) table.style.setProperty('--excel-group-row-h', `${gh}px`);
+    }
+
+    // Default visible height: header + 10 product rows + footer, clamped for short screens
+    const thead = table?.querySelector('thead');
+    const tfoot = table?.querySelector('tfoot');
+    const rows = table ? Array.from(table.querySelectorAll('tbody tr')) : [];
+    if (table && rows.length > 10) {
+      const headH = thead ? thead.getBoundingClientRect().height : 0;
+      const footH = tfoot ? tfoot.getBoundingClientRect().height : 0;
+      let tenRowsH = 0;
+      for (let i = 0; i < 10; i++) {
+        tenRowsH += rows[i].getBoundingClientRect().height;
+      }
+      const targetH = Math.ceil(headH + tenRowsH + footH + 2);
+      const viewportCap = Math.max(360, window.innerHeight - 170);
+      scroller.style.maxHeight = `${Math.min(targetH, viewportCap)}px`;
+    } else {
+      scroller.style.maxHeight = 'none';
+    }
 
     const maxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
     const canScroll = maxScroll > 6;
@@ -729,9 +769,12 @@ class DashboardView {
   renderSelectedStoreInsights() {
     if (!this.selectedStore || !window.RaigonStorage) return '';
     const ins = window.RaigonStorage.getStoreDetailInsights(this.selectedStore);
+    const highList = this.showAllDemand ? (ins.allHighDemand || ins.highDemand) : ins.highDemand;
+    const lowList = this.showAllDemand ? (ins.allLowDemand || ins.lowDemand) : ins.lowDemand;
+    const hasMore = (ins.allHighDemand || []).length > 3 || (ins.allLowDemand || []).length > 3;
 
     return `
-      <section class="store-insights-panel">
+      <section class="store-insights-panel" style="margin-top: 0; margin-bottom: 24px;">
         <div class="store-insights-banner">
           <div class="store-insights-banner-left">
             <span class="lulu-title-pill" style="width: 44px; height: 44px;"><img src="${window.RaigonStorage.getStoreLogo(ins.storeName)}" alt="${ins.storeName}"></span>
@@ -740,6 +783,12 @@ class DashboardView {
               <p class="store-insights-sub">${ins.city} • Store Manager: ${ins.manager}</p>
             </div>
           </div>
+          ${hasMore ? `
+            <button type="button" class="store-insight-more-btn"
+              onclick="window.RaigonDashboardView.toggleDemandMore()">
+              ${this.showAllDemand ? 'Show Less' : 'More'}
+            </button>
+          ` : ''}
         </div>
 
         <div class="store-insights-grid">
@@ -756,7 +805,7 @@ class DashboardView {
               <span class="store-insight-pill" style="background: rgba(40, 199, 111, 0.14); color: #1F9D57;">Best Sellers</span>
             </div>
             <div class="store-insight-body">
-              ${ins.highDemand.length === 0 ? `<p class="text-xs text-muted">No product data available yet.</p>` : ins.highDemand.map((p, idx) => `
+              ${highList.length === 0 ? `<p class="text-xs text-muted">No product data available yet.</p>` : highList.map((p, idx) => `
                 <div class="store-product-box box-high">
                   <div class="store-product-left">
                     <div class="store-product-badge">#${idx + 1}</div>
@@ -790,7 +839,7 @@ class DashboardView {
               <span class="store-insight-pill" style="background: rgba(255, 159, 67, 0.16); color: #C96A09;">Slow Moving</span>
             </div>
             <div class="store-insight-body">
-              ${ins.lowDemand.length === 0 ? `<p class="text-xs text-muted">No slow-moving items found.</p>` : ins.lowDemand.map((p, idx) => `
+              ${lowList.length === 0 ? `<p class="text-xs text-muted">No slow-moving items found.</p>` : lowList.map((p, idx) => `
                 <div class="store-product-box box-low">
                   <div class="store-product-left">
                     <div class="store-product-badge">#${idx + 1}</div>

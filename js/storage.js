@@ -346,12 +346,13 @@ class StorageManager {
     });
 
     const sortedHigh = enriched.slice().sort((a, b) => b.sellPct - a.sellPct || b.soldQty - a.soldQty);
-    const highDemand = sortedHigh.slice(0, Math.min(2, sortedHigh.length));
+    const highDemand = sortedHigh.slice(0, Math.min(3, sortedHigh.length));
 
     const sortedLow = enriched.slice().sort((a, b) => a.sellPct - b.sellPct || a.soldQty - b.soldQty);
     const highCodes = new Set(highDemand.map(h => h.code));
     const lowDemandPool = sortedLow.filter(l => !highCodes.has(l.code));
-    const lowDemand = (lowDemandPool.length > 0 ? lowDemandPool : sortedLow).slice(0, 2);
+    const allLowDemand = lowDemandPool.length > 0 ? lowDemandPool : sortedLow;
+    const lowDemand = allLowDemand.slice(0, Math.min(3, allLowDemand.length));
 
     return {
       storeName,
@@ -364,7 +365,9 @@ class StorageManager {
       totalPending,
       sellPct,
       highDemand,
-      lowDemand
+      lowDemand,
+      allHighDemand: sortedHigh,
+      allLowDemand
     };
   }
 
@@ -395,9 +398,10 @@ class StorageManager {
       const y = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
       return `${y}-${String(m).padStart(2, '0')}`;
     }
-    const slash = raw.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    const slash = raw.match(/(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})/);
     if (slash) {
-      return `${slash[3]}-${String(parseInt(slash[1], 10)).padStart(2, '0')}`;
+      const y = slash[3].length === 2 ? `20${slash[3]}` : slash[3];
+      return `${y}-${String(parseInt(slash[1], 10)).padStart(2, '0')}`;
     }
     const fb = fallbackIso ? new Date(fallbackIso) : new Date();
     const dt = !isNaN(fb.getTime()) ? fb : new Date();

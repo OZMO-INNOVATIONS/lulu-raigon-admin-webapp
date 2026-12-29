@@ -6,6 +6,7 @@
 class ReportCompareManager {
   constructor() {
     this.selectedStore = '';
+    this.selectedMonth = 'all'; // 'all' | 'YYYY-MM'
     this.reportDate = new Date().toISOString().slice(0, 10);
     this.pendingInvoice = null;
     this.pendingSiteResolve = null;
@@ -16,9 +17,19 @@ class ReportCompareManager {
     }
   }
 
+  setMonthFilter(monthOrDate, shouldRender = true) {
+    const raw = String(monthOrDate || 'all').trim();
+    if (!raw || raw === 'all') {
+      this.selectedMonth = 'all';
+    } else {
+      this.selectedMonth = raw.slice(0, 7);
+      this.reportDate = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : `${this.selectedMonth}-01`;
+    }
+    if (shouldRender) this.renderView();
+  }
+
   setReportDate(val) {
-    if (val) this.reportDate = val;
-    this.renderView();
+    this.setMonthFilter(val || 'all', true);
   }
 
   selectStore(storeName) {
@@ -28,32 +39,57 @@ class ReportCompareManager {
 
   getAttachedInvoices(storeName) {
     if (!window.RaigonServer) return [];
-    return window.RaigonServer.getInvoicesForStore(storeName);
+    const list = window.RaigonServer.getInvoicesForStore(storeName);
+    if (!this.selectedMonth || this.selectedMonth === 'all' || !window.RaigonStorage) return list;
+    return list.filter(inv => window.RaigonStorage.parseMonthKey(inv.invoice_date, inv.uploaded_at) === this.selectedMonth);
   }
 
   getAttachedSalesReports(storeName) {
     if (!window.RaigonServer) return [];
-    return window.RaigonServer.getSalesReportsForStore(storeName);
+    const list = window.RaigonServer.getSalesReportsForStore(storeName);
+    if (!this.selectedMonth || this.selectedMonth === 'all' || !window.RaigonStorage) return list;
+    return list.filter(rep => window.RaigonStorage.parseMonthKey(rep.date_range_end || rep.date_range_start, rep.uploaded_at) === this.selectedMonth);
   }
 
   getAttachedReturns(storeName) {
     if (!window.RaigonServer || !window.RaigonServer.getReturnsForStore) return [];
-    return window.RaigonServer.getReturnsForStore(storeName);
+    const list = window.RaigonServer.getReturnsForStore(storeName);
+    if (!this.selectedMonth || this.selectedMonth === 'all' || !window.RaigonStorage) return list;
+    return list.filter(adj => {
+      let mKey = '';
+      try { mKey = JSON.parse(adj.note || '{}').monthKey || ''; } catch (_) {}
+      if (!mKey) mKey = window.RaigonStorage.parseMonthKey('', adj.created_at);
+      return mKey === this.selectedMonth;
+    });
   }
 
-  async clearStoreComparison(storeName) {
-    if (window.RaigonServer) {
-      await window.RaigonServer.clearBranchFiles(storeName);
-      if (window.RaigonServer.clearReturnsForStore) {
-        await window.RaigonServer.clearReturnsForStore(storeName);
+  clearStoreComparison(storeName) {
+    const runClear = async () => {
+      if (window.RaigonServer) {
+        await window.RaigonServer.clearBranchFiles(storeName);
+        if (window.RaigonServer.clearReturnsForStore) {
+          await window.RaigonServer.clearReturnsForStore(storeName);
+        }
       }
+      if (window.RaigonStorage) {
+        window.RaigonStorage.syncStoreFromServer(storeName);
+      }
+      window.RaigonToast.show(`Cleared attached invoices, sales & return reports for ${storeName}.`, 'info');
+      this.renderView();
+      if (window.RaigonDashboardView) window.RaigonDashboardView.render();
+    };
+
+    if (window.RaigonModal && typeof window.RaigonModal.confirm === 'function') {
+      window.RaigonModal.confirm({
+        title: 'Clear All Store Reports',
+        message: `Are you sure you want to remove all attached invoices, sales reports, and return bills for "${storeName}"?`,
+        confirmText: 'Clear All',
+        confirmClass: 'btn-danger',
+        onConfirm: runClear
+      });
+    } else {
+      runClear();
     }
-    if (window.RaigonStorage) {
-      window.RaigonStorage.syncStoreFromServer(storeName);
-    }
-    window.RaigonToast.show(`Cleared attached invoices, sales & return reports for ${storeName}.`, 'info');
-    this.renderView();
-    if (window.RaigonDashboardView) window.RaigonDashboardView.render();
   }
 
   // =========================================================================
@@ -384,18 +420,32 @@ class ReportCompareManager {
     }
   }
 
-  async deleteAttachedInvoice(invoiceId, invoiceNumber, storeName) {
+  deleteAttachedInvoice(invoiceId, invoiceNumber, storeName) {
     if (!window.RaigonServer) return;
-    try {
-      await window.RaigonServer.deleteInvoice(invoiceId);
-      if (window.RaigonStorage) {
-        window.RaigonStorage.syncStoreFromServer(storeName);
+    const runDelete = async () => {
+      try {
+        await window.RaigonServer.deleteInvoice(invoiceId);
+        if (window.RaigonStorage) {
+          window.RaigonStorage.syncStoreFromServer(storeName);
+        }
+        window.RaigonToast.show(`Removed invoice ${invoiceNumber}.`, 'info');
+        this.renderView();
+        if (window.RaigonDashboardView) window.RaigonDashboardView.render();
+      } catch (err) {
+        window.RaigonToast.show(`Failed to remove invoice: ${err.message || err}`, 'error');
       }
-      window.RaigonToast.show(`Removed invoice ${invoiceNumber}.`, 'info');
-      this.renderView();
-      if (window.RaigonDashboardView) window.RaigonDashboardView.render();
-    } catch (err) {
-      window.RaigonToast.show(`Failed to remove invoice: ${err.message || err}`, 'error');
+    };
+
+    if (window.RaigonModal && typeof window.RaigonModal.confirm === 'function') {
+      window.RaigonModal.confirm({
+        title: 'Remove Attached Invoice',
+        message: `Remove invoice "${invoiceNumber}" from ${storeName}?`,
+        confirmText: 'Remove',
+        confirmClass: 'btn-danger',
+        onConfirm: runDelete
+      });
+    } else {
+      runDelete();
     }
   }
 
@@ -743,18 +793,32 @@ class ReportCompareManager {
     }
   }
 
-  async deleteAttachedSalesReport(reportId, fileName, storeName) {
+  deleteAttachedSalesReport(reportId, fileName, storeName) {
     if (!window.RaigonServer) return;
-    try {
-      await window.RaigonServer.deleteSalesReport(reportId);
-      if (window.RaigonStorage) {
-        window.RaigonStorage.syncStoreFromServer(storeName);
+    const runDelete = async () => {
+      try {
+        await window.RaigonServer.deleteSalesReport(reportId);
+        if (window.RaigonStorage) {
+          window.RaigonStorage.syncStoreFromServer(storeName);
+        }
+        window.RaigonToast.show(`Removed sales report ${fileName}.`, 'info');
+        this.renderView();
+        if (window.RaigonDashboardView) window.RaigonDashboardView.render();
+      } catch (err) {
+        window.RaigonToast.show(`Failed to remove sales report: ${err.message || err}`, 'error');
       }
-      window.RaigonToast.show(`Removed sales report ${fileName}.`, 'info');
-      this.renderView();
-      if (window.RaigonDashboardView) window.RaigonDashboardView.render();
-    } catch (err) {
-      window.RaigonToast.show(`Failed to remove sales report: ${err.message || err}`, 'error');
+    };
+
+    if (window.RaigonModal && typeof window.RaigonModal.confirm === 'function') {
+      window.RaigonModal.confirm({
+        title: 'Remove Sales Report',
+        message: `Remove sales report "${fileName}" from ${storeName}?`,
+        confirmText: 'Remove',
+        confirmClass: 'btn-danger',
+        onConfirm: runDelete
+      });
+    } else {
+      runDelete();
     }
   }
 
@@ -846,16 +910,30 @@ class ReportCompareManager {
     }
   }
 
-  async deleteAttachedReturn(adjId, storeName) {
+  deleteAttachedReturn(adjId, storeName) {
     if (!window.RaigonServer) return;
-    try {
-      await window.RaigonServer.deleteAdjustment(adjId);
-      if (window.RaigonStorage) window.RaigonStorage.syncStoreFromServer(storeName);
-      window.RaigonToast.show('Removed return/damage entry.', 'info');
-      this.renderView();
-      if (window.RaigonDashboardView) window.RaigonDashboardView.render();
-    } catch (err) {
-      window.RaigonToast.show(`Failed to remove return entry: ${err.message || err}`, 'error');
+    const runDelete = async () => {
+      try {
+        await window.RaigonServer.deleteAdjustment(adjId);
+        if (window.RaigonStorage) window.RaigonStorage.syncStoreFromServer(storeName);
+        window.RaigonToast.show('Removed return/damage entry.', 'info');
+        this.renderView();
+        if (window.RaigonDashboardView) window.RaigonDashboardView.render();
+      } catch (err) {
+        window.RaigonToast.show(`Failed to remove return entry: ${err.message || err}`, 'error');
+      }
+    };
+
+    if (window.RaigonModal && typeof window.RaigonModal.confirm === 'function') {
+      window.RaigonModal.confirm({
+        title: 'Remove Return / Damage Entry',
+        message: `Remove this return/damage entry from ${storeName}?`,
+        confirmText: 'Remove',
+        confirmClass: 'btn-danger',
+        onConfirm: runDelete
+      });
+    } else {
+      runDelete();
     }
   }
 
@@ -1053,10 +1131,17 @@ class ReportCompareManager {
         </div>
         <div class="compare-header-controls">
           <div class="compare-store-picker">
-            <span class="compare-store-picker-label">Date</span>
-            <input type="hidden" id="compareReportDate" value="${this.reportDate}"
-              data-compact="true" data-rg-calendar="true"
+            <span class="compare-store-picker-label">Month</span>
+            <input type="hidden" id="compareReportDate" value="${this.selectedMonth === 'all' ? 'all' : this.reportDate}"
+              data-allow-all="true" data-compact="true" data-rg-calendar="true"
               onchange="window.RaigonCompare.setReportDate(this.value)">
+            ${this.selectedMonth !== 'all' ? `
+              <button type="button" class="ledger-reset-all-btn"
+                onclick="window.RaigonCompare.setMonthFilter('all')"
+                title="Show all months">
+                <i class="fa-solid fa-rotate-left"></i> All
+              </button>
+            ` : ''}
           </div>
           <div class="compare-store-picker">
             <span class="compare-store-picker-label">
@@ -1080,7 +1165,7 @@ class ReportCompareManager {
     }
     const dateInput = document.getElementById('compareReportDate');
     if (dateInput && window.RaigonMonthPicker) {
-      window.RaigonMonthPicker.enhance(dateInput, { compact: true });
+      window.RaigonMonthPicker.enhance(dateInput, { allowAll: true, compact: true });
     }
   }
 
@@ -1103,7 +1188,7 @@ class ReportCompareManager {
             <div>
               <h3 class="compare-section-title">${selectedStore} — Dispatch vs Sales &amp; Return Tally</h3>
               <p class="compare-section-subtitle">
-                ${window.RaigonMonthPicker ? `Date: <strong>${window.RaigonMonthPicker.formatDisplay(this.reportDate)}</strong> • ` : ''}Upload PDF or Excel bills for Dispatch, Lulu Sales, and Return/Damage reconciliation
+                ${this.selectedMonth !== 'all' && window.RaigonStorage ? `Showing: <strong>${window.RaigonStorage.formatMonthLabel(this.selectedMonth)}</strong> • ` : 'Showing: <strong>All Months</strong> • '}Upload PDF or Excel bills for Dispatch, Lulu Sales, and Return/Damage reconciliation
               </p>
             </div>
           </div>

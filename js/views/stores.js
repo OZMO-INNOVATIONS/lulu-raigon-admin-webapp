@@ -170,17 +170,20 @@ class StoresView {
   }
 
   // --- Route Dashboard Upload / Update Month Bill to Server-backed Report Compare ---
-  openUploadModal(storeName = '') {
-    if (window.RaigonCompare && storeName) {
-      window.RaigonCompare.selectedStore = storeName;
+  openUploadModal(storeName = '', monthKey = '') {
+    if (window.RaigonCompare) {
+      if (storeName) window.RaigonCompare.selectedStore = storeName;
+      if (typeof window.RaigonCompare.setMonthFilter === 'function') {
+        window.RaigonCompare.setMonthFilter(monthKey || 'all', false);
+      }
     }
     if (window.RaigonApp) {
       window.RaigonApp.navigateTo('compare');
     }
   }
 
-  openLedgerModal(storeName = '') {
-    this.openUploadModal(storeName);
+  openLedgerModal(storeName = '', monthKey = '') {
+    this.openUploadModal(storeName, monthKey);
   }
 
   // --- Fixed Products Modal (All Lulu Stores) ---

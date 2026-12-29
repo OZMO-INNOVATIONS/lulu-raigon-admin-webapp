@@ -273,14 +273,6 @@ class MaterialsView {
       if (window.RaigonMonthPicker) window.RaigonMonthPicker.enhance(oosEl);
     }
 
-    const catSel = document.getElementById('matFormCategory');
-    if (catSel && window.RaigonSelect2) {
-      delete catSel.dataset.vuexySelect2Init;
-      const next = catSel.nextElementSibling;
-      if (next && next.classList.contains('vuexy-select2-container')) next.remove();
-      window.RaigonSelect2.enhance(catSel);
-    }
-
     this.updateMaterialModalPreview();
     window.RaigonModal.open('materialModal');
     setTimeout(() => document.getElementById('matFormName')?.focus(), 80);

@@ -5519,3 +5519,119 @@ html.raigon-authed #appContainer {
   background: #C89D3C;
   color: #1F1F22;
 }
+
+/* Equal-height Report Compare Date & Store Pickers + Product Demand More Button */
+.compare-header-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.compare-store-picker {
+  height: 44px;
+  min-height: 44px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+}
+
+.compare-store-picker .rg-month-trigger,
+.compare-store-picker .vuexy-select2-container .select2-selection--single {
+  height: 34px !important;
+  min-height: 34px !important;
+  display: inline-flex;
+  align-items: center;
+}
+
+.store-insight-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.store-insight-more-btn {
+  background: transparent;
+  border: 1px solid rgba(200, 157, 60, 0.35);
+  color: #9A741B;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.store-insight-more-btn:hover {
+  background: rgba(200, 157, 60, 0.14);
+  border-color: #C89D3C;
+  color: #7A5A0F;
+}
+
+[data-theme="dark"] .store-insight-more-btn {
+  color: #F4DF9F;
+  border-color: rgba(244, 223, 159, 0.32);
+}
+
+[data-theme="dark"] .store-insight-more-btn:hover {
+  background: rgba(244, 223, 159, 0.16);
+  border-color: #F4DF9F;
+}
+
+/* ==========================================================================
+   Monthly Stock Ledger Vertical Scroll (Default 10 Rows + Sticky Header/Footer)
+   ========================================================================== */
+#excelSheetScroll.excel-sheet-scroll {
+  overflow-x: auto;
+  overflow-y: auto;
+  max-height: 680px;
+}
+
+#excelSheetScroll.excel-sheet-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 10px;
+}
+
+.excel-ledger-table thead tr.excel-month-group-row th {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.excel-ledger-table thead tr.excel-subhead-row th {
+  position: sticky;
+  top: var(--excel-group-row-h, 42px);
+  z-index: 19;
+}
+
+.excel-ledger-table thead th.excel-sticky-col {
+  position: sticky !important;
+  top: 0;
+  left: 0;
+  z-index: 30 !important;
+  background: #F4F3EF !important;
+}
+
+[data-theme="dark"] .excel-ledger-table thead th.excel-sticky-col {
+  background: #222226 !important;
+}
+
+.excel-ledger-table tfoot tr.excel-total-row td {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  background: #F4F3EF !important;
+  box-shadow: 0 -4px 12px rgba(31, 31, 34, 0.06);
+}
+
+[data-theme="dark"] .excel-ledger-table tfoot tr.excel-total-row td {
+  background: #27272B !important;
+  box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.excel-ledger-table tfoot td.excel-sticky-col {
+  position: sticky !important;
+  bottom: 0;
+  left: 0;
+  z-index: 30 !important;
+}
