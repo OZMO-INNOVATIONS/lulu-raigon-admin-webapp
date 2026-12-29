@@ -28,6 +28,46 @@ class DashboardView {
     this.render();
   }
 
+  confirmDeleteMonth(storeName, monthKey, monthLabel) {
+    const scopeLabel = storeName ? `"${storeName}"` : 'ALL stores';
+    const doDelete = async () => {
+      try {
+        const res = window.RaigonServer
+          ? await window.RaigonServer.deleteMonthData(storeName || '', monthKey)
+          : { invoices: 0, reports: 0, returns: 0 };
+        if (window.RaigonStorage) {
+          if (storeName) {
+            window.RaigonStorage.syncStoreFromServer(storeName);
+          } else {
+            window.RaigonStorage.syncAllStoresFromServer();
+          }
+        }
+        window.RaigonToast.show(
+          `Deleted ${monthLabel} data for ${scopeLabel} (${res.invoices} invoice(s), ${res.reports} sales report(s), ${res.returns} return(s)).`,
+          'warning'
+        );
+        this.render();
+        if (window.RaigonCompare && document.getElementById('compareView')?.classList.contains('active')) {
+          window.RaigonCompare.renderView();
+        }
+      } catch (err) {
+        window.RaigonToast.show(`Failed to delete ${monthLabel}: ${err.message || err}`, 'error');
+      }
+    };
+
+    if (window.RaigonModal && typeof window.RaigonModal.confirm === 'function') {
+      window.RaigonModal.confirm({
+        title: `Delete ${monthLabel} Data`,
+        message: `Are you sure you want to delete all invoices, sales reports, and return bills for ${scopeLabel} in ${monthLabel}? This cannot be undone.`,
+        confirmText: 'Delete Month',
+        confirmClass: 'btn-danger',
+        onConfirm: doDelete
+      });
+    } else {
+      doDelete();
+    }
+  }
+
   setMonthFilter(dateOrMonthKey) {
     const raw = String(dateOrMonthKey || 'all').trim();
     if (!raw || raw === 'all') {
@@ -524,6 +564,12 @@ class DashboardView {
                           onclick="window.RaigonStoresView.openLedgerModal('${editStoreTarget.replace(/'/g, "\\'")}', '${m.key}')">
                           <i class="fa-solid fa-pen"></i> Edit
                         </button>
+                        <button type="button" class="excel-month-del-btn"
+                          title="Delete ${m.label} data (invoices & sales reports)"
+                          aria-label="Delete ${m.label}"
+                          onclick="window.RaigonDashboardView.confirmDeleteMonth('${this.selectedStore ? this.selectedStore.replace(/'/g, "\\'") : ''}', '${m.key}', '${m.label.replace(/'/g, "\\'")}')">
+                          <i class="fa-solid fa-trash-can"></i>
+                        </button>
                       </div>
                     </div>
                   </th>
@@ -649,7 +695,7 @@ class DashboardView {
     const table = scroller.querySelector('.excel-ledger-table');
     const groupRow = table?.querySelector('thead tr.excel-month-group-row');
     if (table && groupRow) {
-      const gh = Math.round(groupRow.getBoundingClientRect().height);
+      const gh = Math.ceil(groupRow.getBoundingClientRect().height);
       if (gh > 0) table.style.setProperty('--excel-group-row-h', `${gh}px`);
     }
 

@@ -476,6 +476,50 @@ class RaigonServerClient {
     await this.deleteRow('fixed_products', id);
     this.notify();
   }
+
+  async deleteMonthData(storeName, monthKey) {
+    if (!monthKey || !window.RaigonStorage) return { invoices: 0, reports: 0, returns: 0 };
+    const branches = this.getBranchesForLulu();
+    const targetBranchIds = storeName
+      ? new Set(branches.filter(b => this.getStoreDisplayName(b) === storeName).map(b => b.id))
+      : new Set(branches.map(b => b.id));
+
+    const matchMonth = (invOrRep, isInvoice) => {
+      if (!targetBranchIds.has(invOrRep.branch_id)) return false;
+      const dateStr = isInvoice
+        ? invOrRep.invoice_date
+        : (invOrRep.date_range_end || invOrRep.date_range_start);
+      return window.RaigonStorage.parseMonthKey(dateStr, invOrRep.uploaded_at) === monthKey;
+    };
+
+    const invIds = this.state.invoices.filter(i => matchMonth(i, true)).map(i => i.id);
+    const repIds = this.state.salesReports.filter(r => matchMonth(r, false)).map(r => r.id);
+    const adjIds = this.state.adjustments.filter(a => {
+      if (!targetBranchIds.has(a.branch_id)) return false;
+      let mKey = '';
+      try { mKey = JSON.parse(a.note || '{}').monthKey || ''; } catch (_) {}
+      if (!mKey) mKey = window.RaigonStorage.parseMonthKey('', a.created_at);
+      return mKey === monthKey;
+    }).map(a => a.id);
+
+    const invSet = new Set(invIds);
+    const repSet = new Set(repIds);
+    const adjSet = new Set(adjIds);
+
+    this.state.invoices = this.state.invoices.filter(i => !invSet.has(i.id));
+    this.state.salesReports = this.state.salesReports.filter(r => !repSet.has(r.id));
+    this.state.adjustments = this.state.adjustments.filter(a => !adjSet.has(a.id));
+    this.saveCache();
+
+    await Promise.all([
+      ...invIds.map(id => this.deleteRow('invoices', id).catch(() => {})),
+      ...repIds.map(id => this.deleteRow('sales_reports', id).catch(() => {})),
+      ...adjIds.map(id => this.deleteRow('adjustments', id).catch(() => {}))
+    ]);
+
+    this.notify();
+    return { invoices: invIds.length, reports: repIds.length, returns: adjIds.length };
+  }
 }
 
 window.RaigonServer = new RaigonServerClient();

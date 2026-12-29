@@ -5600,8 +5600,30 @@ html.raigon-authed #appContainer {
 
 .excel-ledger-table thead tr.excel-subhead-row th {
   position: sticky;
-  top: var(--excel-group-row-h, 42px);
+  top: var(--excel-group-row-h, 42px) !important;
   z-index: 19;
+}
+
+.excel-month-del-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  background: rgba(234, 84, 85, 0.18);
+  color: #FF8A8B;
+  border: 1px solid rgba(234, 84, 85, 0.38);
+  font-size: 11px;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.excel-month-del-btn:hover {
+  background: #EA5455;
+  color: #FFFFFF;
+  border-color: #EA5455;
 }
 
 .excel-ledger-table thead th.excel-sticky-col {
