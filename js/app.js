@@ -201,13 +201,26 @@ class AppManager {
   }
 
   logout() {
-    window.RaigonStorage.setAuth(false);
-    window.RaigonToast.show('Logged out successfully.', 'info');
-    this.checkAuth();
+    const doLogout = () => {
+      window.RaigonStorage.setAuth(false);
+      window.RaigonToast.show('Logged out successfully.', 'info');
+      this.checkAuth();
+    };
+    if (window.RaigonModal && typeof window.RaigonModal.confirm === 'function') {
+      window.RaigonModal.confirm({
+        title: 'Logout',
+        message: 'Are you sure you want to log out of Raigon Arts?',
+        confirmText: 'Logout',
+        confirmClass: 'btn-danger',
+        onConfirm: doLogout
+      });
+    } else {
+      doLogout();
+    }
   }
 
   navigateTo(viewId) {
-    this.currentView = (viewId === 'dashboard' || viewId === 'compare') ? viewId : 'dashboard';
+    this.currentView = (viewId === 'dashboard' || viewId === 'compare' || viewId === 'materials') ? viewId : 'dashboard';
 
     document.querySelectorAll('.nav-item').forEach(item => {
       item.classList.toggle('active', item.getAttribute('data-view') === this.currentView);
@@ -223,7 +236,14 @@ class AppManager {
     }
 
     this.renderCurrentView();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    requestAnimationFrame(() => {
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    });
   }
 
   renderCurrentView() {
@@ -231,6 +251,8 @@ class AppManager {
       window.RaigonDashboardView.render();
     } else if (this.currentView === 'compare' && window.RaigonCompare) {
       window.RaigonCompare.renderView();
+    } else if (this.currentView === 'materials' && window.RaigonMaterialsView) {
+      window.RaigonMaterialsView.render();
     }
 
     if (window.RaigonSelect2) {

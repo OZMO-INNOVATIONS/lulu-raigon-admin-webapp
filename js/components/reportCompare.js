@@ -6,6 +6,8 @@
 class ReportCompareManager {
   constructor() {
     this.selectedStore = '';
+    this.selectedMonth = 'all'; // 'all' | 'YYYY-MM'
+    this.reportDate = new Date().toISOString().slice(0, 10);
     this.pendingInvoice = null;
     this.pendingSiteResolve = null;
     try {
@@ -15,6 +17,21 @@ class ReportCompareManager {
     }
   }
 
+  setMonthFilter(monthOrDate, shouldRender = true) {
+    const raw = String(monthOrDate || 'all').trim();
+    if (!raw || raw === 'all') {
+      this.selectedMonth = 'all';
+    } else {
+      this.selectedMonth = raw.slice(0, 7);
+      this.reportDate = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : `${this.selectedMonth}-01`;
+    }
+    if (shouldRender) this.renderView();
+  }
+
+  setReportDate(val) {
+    this.setMonthFilter(val || 'all', true);
+  }
+
   selectStore(storeName) {
     this.selectedStore = storeName;
     this.renderView();
@@ -22,24 +39,57 @@ class ReportCompareManager {
 
   getAttachedInvoices(storeName) {
     if (!window.RaigonServer) return [];
-    return window.RaigonServer.getInvoicesForStore(storeName);
+    const list = window.RaigonServer.getInvoicesForStore(storeName);
+    if (!this.selectedMonth || this.selectedMonth === 'all' || !window.RaigonStorage) return list;
+    return list.filter(inv => window.RaigonStorage.parseMonthKey(inv.invoice_date, inv.uploaded_at) === this.selectedMonth);
   }
 
   getAttachedSalesReports(storeName) {
     if (!window.RaigonServer) return [];
-    return window.RaigonServer.getSalesReportsForStore(storeName);
+    const list = window.RaigonServer.getSalesReportsForStore(storeName);
+    if (!this.selectedMonth || this.selectedMonth === 'all' || !window.RaigonStorage) return list;
+    return list.filter(rep => window.RaigonStorage.parseMonthKey(rep.date_range_end || rep.date_range_start, rep.uploaded_at) === this.selectedMonth);
   }
 
-  async clearStoreComparison(storeName) {
-    if (window.RaigonServer) {
-      await window.RaigonServer.clearBranchFiles(storeName);
+  getAttachedReturns(storeName) {
+    if (!window.RaigonServer || !window.RaigonServer.getReturnsForStore) return [];
+    const list = window.RaigonServer.getReturnsForStore(storeName);
+    if (!this.selectedMonth || this.selectedMonth === 'all' || !window.RaigonStorage) return list;
+    return list.filter(adj => {
+      let mKey = '';
+      try { mKey = JSON.parse(adj.note || '{}').monthKey || ''; } catch (_) {}
+      if (!mKey) mKey = window.RaigonStorage.parseMonthKey('', adj.created_at);
+      return mKey === this.selectedMonth;
+    });
+  }
+
+  clearStoreComparison(storeName) {
+    const runClear = async () => {
+      if (window.RaigonServer) {
+        await window.RaigonServer.clearBranchFiles(storeName);
+        if (window.RaigonServer.clearReturnsForStore) {
+          await window.RaigonServer.clearReturnsForStore(storeName);
+        }
+      }
+      if (window.RaigonStorage) {
+        window.RaigonStorage.syncStoreFromServer(storeName);
+      }
+      window.RaigonToast.show(`Cleared attached invoices, sales & return reports for ${storeName}.`, 'info');
+      this.renderView();
+      if (window.RaigonDashboardView) window.RaigonDashboardView.render();
+    };
+
+    if (window.RaigonModal && typeof window.RaigonModal.confirm === 'function') {
+      window.RaigonModal.confirm({
+        title: 'Clear All Store Reports',
+        message: `Are you sure you want to remove all attached invoices, sales reports, and return bills for "${storeName}"?`,
+        confirmText: 'Clear All',
+        confirmClass: 'btn-danger',
+        onConfirm: runClear
+      });
+    } else {
+      runClear();
     }
-    if (window.RaigonStorage) {
-      window.RaigonStorage.syncStoreFromServer(storeName);
-    }
-    window.RaigonToast.show(`Cleared attached invoices & sales reports for ${storeName}.`, 'info');
-    this.renderView();
-    if (window.RaigonDashboardView) window.RaigonDashboardView.render();
   }
 
   // =========================================================================
@@ -197,14 +247,50 @@ class ReportCompareManager {
   async handlePdfUpload(storeName, files) {
     if (!files || !files.length) return;
     const file = files[0];
-    if (!file.name.toLowerCase().endsWith('.pdf')) {
-      window.RaigonToast.show('Please upload a valid .pdf invoice file.', 'error');
+    const lower = file.name.toLowerCase();
+    const isPdf = lower.endsWith('.pdf');
+    const isSheet = lower.endsWith('.xlsx') || lower.endsWith('.xls') || lower.endsWith('.csv');
+    if (!isPdf && !isSheet) {
+      window.RaigonToast.show('Please upload a valid PDF or Excel (.pdf, .xlsx, .xls, .csv) dispatch report.', 'error');
       return;
     }
 
     try {
-      const rawText = await this.extractPdfText(file);
-      const parsed = this.parseInvoicePdfText(rawText);
+      let parsed;
+      if (isPdf) {
+        const rawText = await this.extractPdfText(file);
+        parsed = this.parseInvoicePdfText(rawText);
+      } else {
+        if (!window.RaigonFileParser) {
+          throw new Error('File parser is not loaded.');
+        }
+        const rows = await window.RaigonFileParser.extractSpreadsheetRows(file, false);
+        const byArticle = new Map();
+        rows.forEach((row, idx) => {
+          const code = String(window.RaigonFileParser.findField(row, ['article', 'sku', 'code', 'item code', 'id']) || '').trim();
+          const desc = String(window.RaigonFileParser.findField(row, ['description', 'material', 'goods', 'item', 'product', 'name']) || '').trim();
+          const qtyRaw = window.RaigonFileParser.findField(row, ['dispatch', 'sent', 'qty', 'quantity', 'nos', 'units']);
+          const rateRaw = window.RaigonFileParser.findField(row, ['rate', 'price', 'mrp', 'unit price']);
+          const qty = Math.max(0, Math.round(parseFloat(String(qtyRaw).replace(/[^0-9.-]/g, '')) || 0));
+          const rate = Math.max(0, parseFloat(String(rateRaw).replace(/[^0-9.]/g, '')) || 0);
+          if (!desc || /^total$/i.test(desc) || qty <= 0) return;
+          const finalCode = code || `ITM-${String(idx + 1).padStart(2, '0')}`;
+          if (byArticle.has(finalCode)) {
+            byArticle.get(finalCode).quantity += qty;
+          } else {
+            byArticle.set(finalCode, { article_code: finalCode, description: desc, quantity: qty, hsn: '', rate });
+          }
+        });
+        const items = Array.from(byArticle.values());
+        parsed = {
+          invoiceNumber: file.name.replace(/\.[^.]+$/, ''),
+          invoiceDate: this.reportDate || new Date().toISOString().slice(0, 10),
+          poNumber: null,
+          consigneeText: storeName,
+          items,
+          totalQty: items.reduce((s, it) => s + it.quantity, 0)
+        };
+      }
 
       if (parsed.items.length === 0) {
         window.RaigonToast.show(`Could not find line items in ${file.name}.`, 'error');
@@ -334,18 +420,32 @@ class ReportCompareManager {
     }
   }
 
-  async deleteAttachedInvoice(invoiceId, invoiceNumber, storeName) {
+  deleteAttachedInvoice(invoiceId, invoiceNumber, storeName) {
     if (!window.RaigonServer) return;
-    try {
-      await window.RaigonServer.deleteInvoice(invoiceId);
-      if (window.RaigonStorage) {
-        window.RaigonStorage.syncStoreFromServer(storeName);
+    const runDelete = async () => {
+      try {
+        await window.RaigonServer.deleteInvoice(invoiceId);
+        if (window.RaigonStorage) {
+          window.RaigonStorage.syncStoreFromServer(storeName);
+        }
+        window.RaigonToast.show(`Removed invoice ${invoiceNumber}.`, 'info');
+        this.renderView();
+        if (window.RaigonDashboardView) window.RaigonDashboardView.render();
+      } catch (err) {
+        window.RaigonToast.show(`Failed to remove invoice: ${err.message || err}`, 'error');
       }
-      window.RaigonToast.show(`Removed invoice ${invoiceNumber}.`, 'info');
-      this.renderView();
-      if (window.RaigonDashboardView) window.RaigonDashboardView.render();
-    } catch (err) {
-      window.RaigonToast.show(`Failed to remove invoice: ${err.message || err}`, 'error');
+    };
+
+    if (window.RaigonModal && typeof window.RaigonModal.confirm === 'function') {
+      window.RaigonModal.confirm({
+        title: 'Remove Attached Invoice',
+        message: `Remove invoice "${invoiceNumber}" from ${storeName}?`,
+        confirmText: 'Remove',
+        confirmClass: 'btn-danger',
+        onConfirm: runDelete
+      });
+    } else {
+      runDelete();
     }
   }
 
@@ -495,12 +595,57 @@ class ReportCompareManager {
     if (!files || !files.length) return;
     const file = files[0];
     const lower = file.name.toLowerCase();
-    if (!lower.endsWith('.xlsx') && !lower.endsWith('.xls') && !lower.endsWith('.csv')) {
-      window.RaigonToast.show('Please upload an Excel (.xlsx, .xls) or .csv sales report file.', 'error');
+    const isPdf = lower.endsWith('.pdf');
+    const isSheet = lower.endsWith('.xlsx') || lower.endsWith('.xls') || lower.endsWith('.csv');
+    if (!isPdf && !isSheet) {
+      window.RaigonToast.show('Please upload a valid PDF or Excel (.pdf, .xlsx, .xls, .csv) sales report.', 'error');
       return;
     }
 
     try {
+      if (isPdf) {
+        const rawText = await this.extractPdfText(file);
+        const parsedPdf = this.parseInvoicePdfText(rawText);
+        if (parsedPdf.items.length === 0) {
+          window.RaigonToast.show(`No valid sales rows found in ${file.name}.`, 'error');
+          return;
+        }
+        const fileHash = this.fnv1aHex(rawText.trim());
+        const shop = window.RaigonServer ? await window.RaigonServer.ensureLuluShopAndBranches() : null;
+        let branch = window.RaigonServer ? window.RaigonServer.findBranchForStore(storeName) : null;
+        if (window.RaigonServer && !branch) branch = await window.RaigonServer.addBranch(storeName);
+        if (branch && shop) {
+          if (window.RaigonServer.isDuplicateReport(branch.id, fileHash)) {
+            window.RaigonToast.show('This sales report was already uploaded!', 'error');
+            return;
+          }
+          const items = parsedPdf.items.map(it => ({
+            article_code: it.article_code,
+            description: it.description,
+            quantity: it.quantity,
+            sales_amount: (Number(it.rate) || 0) * (Number(it.quantity) || 0)
+          }));
+          await window.RaigonServer.addSalesReport({
+            id: `rep_${Date.now()}_pdf_${Math.floor(Math.random() * 1000)}`,
+            shop_id: shop.id,
+            branch_id: branch.id,
+            site_code: (branch.site_codes && branch.site_codes[0]) || 'default',
+            file_name: file.name,
+            file_hash: fileHash,
+            date_range_start: parsedPdf.invoiceDate || this.reportDate,
+            date_range_end: parsedPdf.invoiceDate || this.reportDate,
+            total_sold_qty: items.reduce((s, it) => s + it.quantity, 0),
+            items,
+            uploaded_at: new Date().toISOString()
+          });
+          if (window.RaigonStorage) window.RaigonStorage.syncStoreFromServer(storeName);
+          window.RaigonToast.show(`Uploaded PDF sales report to ${storeName}.`, 'success');
+          this.renderView();
+          if (window.RaigonDashboardView) window.RaigonDashboardView.render();
+        }
+        return;
+      }
+
       let csvText = '';
       if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
         if (!window.XLSX) {
@@ -648,18 +793,32 @@ class ReportCompareManager {
     }
   }
 
-  async deleteAttachedSalesReport(reportId, fileName, storeName) {
+  deleteAttachedSalesReport(reportId, fileName, storeName) {
     if (!window.RaigonServer) return;
-    try {
-      await window.RaigonServer.deleteSalesReport(reportId);
-      if (window.RaigonStorage) {
-        window.RaigonStorage.syncStoreFromServer(storeName);
+    const runDelete = async () => {
+      try {
+        await window.RaigonServer.deleteSalesReport(reportId);
+        if (window.RaigonStorage) {
+          window.RaigonStorage.syncStoreFromServer(storeName);
+        }
+        window.RaigonToast.show(`Removed sales report ${fileName}.`, 'info');
+        this.renderView();
+        if (window.RaigonDashboardView) window.RaigonDashboardView.render();
+      } catch (err) {
+        window.RaigonToast.show(`Failed to remove sales report: ${err.message || err}`, 'error');
       }
-      window.RaigonToast.show(`Removed sales report ${fileName}.`, 'info');
-      this.renderView();
-      if (window.RaigonDashboardView) window.RaigonDashboardView.render();
-    } catch (err) {
-      window.RaigonToast.show(`Failed to remove sales report: ${err.message || err}`, 'error');
+    };
+
+    if (window.RaigonModal && typeof window.RaigonModal.confirm === 'function') {
+      window.RaigonModal.confirm({
+        title: 'Remove Sales Report',
+        message: `Remove sales report "${fileName}" from ${storeName}?`,
+        confirmText: 'Remove',
+        confirmClass: 'btn-danger',
+        onConfirm: runDelete
+      });
+    } else {
+      runDelete();
     }
   }
 
@@ -679,8 +838,107 @@ class ReportCompareManager {
     return Array.from(names);
   }
 
+  async handleReturnUpload(storeName, files) {
+    if (!files || !files.length) return;
+    const file = files[0];
+    const lower = file.name.toLowerCase();
+    const isPdf = lower.endsWith('.pdf');
+    const isSheet = lower.endsWith('.xlsx') || lower.endsWith('.xls') || lower.endsWith('.csv');
+    if (!isPdf && !isSheet) {
+      window.RaigonToast.show('Please upload a PDF or Excel/CSV return/damage file.', 'error');
+      return;
+    }
+
+    try {
+      let parsedItems = [];
+      if (isPdf) {
+        const rawText = await this.extractPdfText(file);
+        const parsed = this.parseInvoicePdfText(rawText);
+        parsedItems = parsed.items.map(it => ({
+          article_code: it.article_code,
+          description: it.description,
+          quantity: it.quantity
+        }));
+      } else if (window.RaigonFileParser) {
+        const rows = await window.RaigonFileParser.extractSpreadsheetRows(file, false);
+        rows.forEach(row => {
+          const code = String(window.RaigonFileParser.findField(row, ['article', 'sku', 'code', 'item code', 'id']) || '').trim();
+          const desc = String(window.RaigonFileParser.findField(row, ['description', 'material', 'item', 'product', 'name']) || code).trim();
+          const qty = Math.max(0, Math.round(parseFloat(String(window.RaigonFileParser.findField(row, ['return', 'damage', 'qty', 'quantity', 'nos']) || '0').replace(/[^0-9.-]/g, '')) || 0));
+          if (code && qty > 0) {
+            parsedItems.push({ article_code: code, description: desc, quantity: qty });
+          }
+        });
+      }
+
+      if (parsedItems.length === 0) {
+        window.RaigonToast.show(`No return/damage rows detected in ${file.name}.`, 'warning');
+        return;
+      }
+
+      if (window.RaigonServer) {
+        const shop = await window.RaigonServer.ensureLuluShopAndBranches();
+        let branch = window.RaigonServer.findBranchForStore(storeName);
+        if (!branch) branch = await window.RaigonServer.addBranch(storeName);
+        const monthKey = (this.reportDate || new Date().toISOString().slice(0, 10)).slice(0, 7);
+
+        for (const it of parsedItems) {
+          await window.RaigonServer.addReturnAdjustment({
+            id: `ret_${Date.now()}_${it.article_code}_${Math.floor(Math.random() * 1000)}`,
+            shop_id: shop.id,
+            branch_id: branch.id,
+            article_code: it.article_code,
+            delta_qty: it.quantity,
+            note: JSON.stringify({
+              type: 'return',
+              fileName: file.name,
+              description: it.description,
+              monthKey,
+              date: this.reportDate
+            }),
+            created_at: new Date().toISOString()
+          });
+        }
+      }
+
+      if (window.RaigonStorage) window.RaigonStorage.syncStoreFromServer(storeName);
+      window.RaigonToast.show(`Attached ${parsedItems.length} return/damage item(s) from ${file.name}.`, 'success');
+      this.renderView();
+      if (window.RaigonDashboardView) window.RaigonDashboardView.render();
+    } catch (err) {
+      window.RaigonToast.show(`Return file parse failed: ${err.message || err}`, 'error');
+    }
+  }
+
+  deleteAttachedReturn(adjId, storeName) {
+    if (!window.RaigonServer) return;
+    const runDelete = async () => {
+      try {
+        await window.RaigonServer.deleteAdjustment(adjId);
+        if (window.RaigonStorage) window.RaigonStorage.syncStoreFromServer(storeName);
+        window.RaigonToast.show('Removed return/damage entry.', 'info');
+        this.renderView();
+        if (window.RaigonDashboardView) window.RaigonDashboardView.render();
+      } catch (err) {
+        window.RaigonToast.show(`Failed to remove return entry: ${err.message || err}`, 'error');
+      }
+    };
+
+    if (window.RaigonModal && typeof window.RaigonModal.confirm === 'function') {
+      window.RaigonModal.confirm({
+        title: 'Remove Return / Damage Entry',
+        message: `Remove this return/damage entry from ${storeName}?`,
+        confirmText: 'Remove',
+        confirmClass: 'btn-danger',
+        onConfirm: runDelete
+      });
+    } else {
+      runDelete();
+    }
+  }
+
   // =========================================================================
-  // 3. RECONCILED COMPARISON BUILDER (Aggregates all attached Invoices & Reports)
+  // 3. RECONCILED COMPARISON BUILDER (Aggregates all attached Invoices, Reports & Returns)
   // =========================================================================
   normalizeKey(code, name) {
     const numCodeMatch = String(code || '').match(/\d{5,9}/) || String(name || '').match(/^(\d{5,9})/);
@@ -693,6 +951,7 @@ class ReportCompareManager {
   buildComparison(storeName) {
     const attachedInvoices = this.getAttachedInvoices(storeName);
     const attachedReports = this.getAttachedSalesReports(storeName);
+    const attachedReturns = this.getAttachedReturns(storeName);
 
     const map = new Map();
 
@@ -715,6 +974,7 @@ class ReportCompareManager {
           rate: Number(p.rate) || 0,
           sentQty: 0,
           soldQty: 0,
+          returnQty: 0,
           salesAmount: 0,
           inPdf: true,
           inExcel: false
@@ -754,6 +1014,7 @@ class ReportCompareManager {
           rate: 0,
           sentQty: 0,
           soldQty: 0,
+          returnQty: 0,
           salesAmount: 0,
           inPdf: false,
           inExcel: true
@@ -765,11 +1026,35 @@ class ReportCompareManager {
       row.inExcel = true;
     });
 
+    attachedReturns.forEach(adj => {
+      let desc = adj.article_code;
+      try {
+        const meta = JSON.parse(adj.note || '{}');
+        if (meta.description) desc = meta.description;
+      } catch (_) {}
+      const key = this.normalizeKey(adj.article_code, desc);
+      if (!map.has(key)) {
+        map.set(key, {
+          code: adj.article_code,
+          name: desc,
+          hsn: '',
+          rate: 0,
+          sentQty: 0,
+          soldQty: 0,
+          returnQty: 0,
+          salesAmount: 0,
+          inPdf: false,
+          inExcel: false
+        });
+      }
+      const row = map.get(key);
+      row.returnQty += Math.max(0, Number(adj.delta_qty) || 0);
+    });
+
     const rows = Array.from(map.values()).map(r => {
       const effectiveSold = r.sentQty > 0 ? Math.min(r.soldQty, r.sentQty) : r.soldQty;
-      const balance = Math.max(0, r.sentQty - effectiveSold);
+      const balance = Math.max(0, r.sentQty - effectiveSold - r.returnQty);
       const sellPct = r.sentQty > 0 ? Math.min(100, Math.round((effectiveSold / r.sentQty) * 100)) : 0;
-      // Estimate sales amount from invoice rate if report didn't include a monetary column
       const computedSalesAmt = r.salesAmount > 0 ? r.salesAmount : (r.rate > 0 ? effectiveSold * r.rate : 0);
 
       return {
@@ -783,6 +1068,7 @@ class ReportCompareManager {
 
     const totalSent = rows.reduce((s, r) => s + r.sentQty, 0);
     const totalSold = rows.reduce((s, r) => s + r.soldQty, 0);
+    const totalReturn = rows.reduce((s, r) => s + r.returnQty, 0);
     const totalBalance = rows.reduce((s, r) => s + r.balance, 0);
     const totalSales = rows.reduce((s, r) => s + r.salesAmount, 0);
 
@@ -790,10 +1076,12 @@ class ReportCompareManager {
       rows,
       totalSent,
       totalSold,
+      totalReturn,
       totalBalance,
       totalSales,
       attachedInvoices,
-      attachedReports
+      attachedReports,
+      attachedReturns
     };
   }
 
@@ -803,13 +1091,14 @@ class ReportCompareManager {
       window.RaigonToast.show('No comparison rows available to export.', 'warning');
       return;
     }
-    const headers = ['Article Code', 'Description of Goods', 'Rate', 'Raigon PDF Sent', 'Lulu Excel Sold', 'Balance', 'Sales %', 'Sales Amount'];
+    const headers = ['Article Code', 'Description of Goods', 'Rate', 'Dispatch Sent', 'Lulu Sold', 'Return / Damage', 'Balance', 'Sales %', 'Sales Amount'];
     const csvRows = rows.map(r => [
       `"${r.code}"`,
       `"${r.name}"`,
       r.rate,
       r.sentQty,
       r.soldQty,
+      r.returnQty,
       r.balance,
       `${r.sellPct}%`,
       r.salesAmount
@@ -838,18 +1127,33 @@ class ReportCompareManager {
       <div class="page-header">
         <div class="page-title-block">
           <h1 class="page-title">Report <span class="page-title-accent">Compare</span></h1>
-          <p class="page-subtitle">Tally <strong>Raigon Stock (PDF)</strong> against <strong>Lulu Sales (Excel)</strong></p>
+          <p class="page-subtitle">Tally <strong>Raigon Dispatch</strong>, <strong>Lulu Sales</strong> &amp; <strong>Return/Damage</strong></p>
         </div>
-        <div class="compare-store-picker">
-          <span class="compare-store-picker-label">
-            <i class="fa-solid fa-store" style="color: #C89D3C;"></i> Select Store
-          </span>
-          <select id="compareStoreSelect" class="form-select font-semibold"
-            onchange="window.RaigonCompare.selectStore(this.value)">
-            ${storeNames.map(name => `
-              <option value="${name}" ${name === this.selectedStore ? 'selected' : ''}>${name}</option>
-            `).join('')}
-          </select>
+        <div class="compare-header-controls">
+          <div class="compare-store-picker">
+            <span class="compare-store-picker-label">Month</span>
+            <input type="hidden" id="compareReportDate" value="${this.selectedMonth === 'all' ? 'all' : this.reportDate}"
+              data-allow-all="true" data-compact="true" data-rg-calendar="true"
+              onchange="window.RaigonCompare.setReportDate(this.value)">
+            ${this.selectedMonth !== 'all' ? `
+              <button type="button" class="ledger-reset-all-btn"
+                onclick="window.RaigonCompare.setMonthFilter('all')"
+                title="Show all months">
+                <i class="fa-solid fa-rotate-left"></i> All
+              </button>
+            ` : ''}
+          </div>
+          <div class="compare-store-picker">
+            <span class="compare-store-picker-label">
+              <i class="fa-solid fa-store" style="color: #C89D3C;"></i> Store
+            </span>
+            <select id="compareStoreSelect" class="form-select font-semibold"
+              onchange="window.RaigonCompare.selectStore(this.value)">
+              ${storeNames.map(name => `
+                <option value="${name}" ${name === this.selectedStore ? 'selected' : ''}>${name}</option>
+              `).join('')}
+            </select>
+          </div>
         </div>
       </div>
 
@@ -859,15 +1163,20 @@ class ReportCompareManager {
     if (window.RaigonSelect2) {
       window.RaigonSelect2.enhanceAll(container);
     }
+    const dateInput = document.getElementById('compareReportDate');
+    if (dateInput && window.RaigonMonthPicker) {
+      window.RaigonMonthPicker.enhance(dateInput, { allowAll: true, compact: true });
+    }
   }
 
   // --- Render Section UI ---
   renderSection(selectedStore) {
     const safeStore = selectedStore.replace(/'/g, "\\'");
     const summary = this.buildComparison(selectedStore);
-    const { attachedInvoices, attachedReports } = summary;
+    const { attachedInvoices, attachedReports, attachedReturns } = summary;
     const hasInvoices = attachedInvoices.length > 0;
     const hasReports = attachedReports.length > 0;
+    const hasReturns = attachedReturns.length > 0;
     const hasData = summary.rows.length > 0;
     const visibleRows = summary.rows;
 
@@ -877,8 +1186,10 @@ class ReportCompareManager {
           <div class="compare-title-group">
             <span class="lulu-title-pill" style="width: 42px; height: 42px;"><img src="${window.RaigonStorage ? window.RaigonStorage.getStoreLogo(selectedStore) : 'assets/images/lulu_logo.png'}" alt="${selectedStore}"></span>
             <div>
-              <h3 class="compare-section-title">${selectedStore} — Dispatch vs Sales Tally</h3>
-              <p class="compare-section-subtitle">Raigon stock dispatch vs Lulu Mall monthly sales analysis</p>
+              <h3 class="compare-section-title">${selectedStore} — Dispatch vs Sales &amp; Return Tally</h3>
+              <p class="compare-section-subtitle">
+                ${this.selectedMonth !== 'all' && window.RaigonStorage ? `Showing: <strong>${window.RaigonStorage.formatMonthLabel(this.selectedMonth)}</strong> • ` : 'Showing: <strong>All Months</strong> • '}Upload PDF or Excel bills for Dispatch, Lulu Sales, and Return/Damage reconciliation
+              </p>
             </div>
           </div>
 
@@ -894,38 +1205,38 @@ class ReportCompareManager {
           </div>
         </div>
 
-        <!-- 2-COLUMN FILE UPLOAD CARDS -->
+        <!-- 3-COLUMN FILE UPLOAD CARDS (EACH SUPPORTS BOTH PDF & EXCEL) -->
         <div class="compare-upload-grid">
-          <!-- LEFT: RAIGON STOCK REPORT (PDF) -->
+          <!-- 1: RAIGON DISPATCH REPORT (PDF or EXCEL) -->
           <div class="compare-upload-card compare-pdf-card ${hasInvoices ? 'has-file' : ''}"
             onclick="document.getElementById('comparePdfInput').click()"
             ondragover="event.preventDefault(); this.classList.add('drag-over');"
             ondragleave="this.classList.remove('drag-over');"
             ondrop="event.preventDefault(); this.classList.remove('drag-over'); window.RaigonCompare.handlePdfUpload('${safeStore}', event.dataTransfer.files);">
             <div class="compare-upload-icon pdf-icon">
-              <i class="fa-solid fa-file-pdf"></i>
+              <i class="fa-solid fa-truck-fast"></i>
             </div>
             <div class="compare-upload-info">
               <div class="compare-upload-badge-row">
                 <span class="compare-source-tag tag-pdf">RAIGON DISPATCH</span>
                 ${hasInvoices ? `<span class="compare-status-tag ok"><i class="fa-solid fa-circle-check"></i> ${attachedInvoices.length} Invoice(s)</span>` : ''}
               </div>
-              <h4 class="compare-upload-title">Raigon Invoice (PDF)</h4>
+              <h4 class="compare-upload-title">Raigon Stock Report (PDF / Excel)</h4>
               ${attachedInvoices.length > 0 ? `
                 <p class="compare-file-meta"><strong>${attachedInvoices.length} attached</strong> • ${summary.totalSent} pcs total dispatched</p>
               ` : `
-                <p class="compare-upload-desc">Drag &amp; drop or click to attach dispatch invoice (.pdf)</p>
+                <p class="compare-upload-desc">Drag &amp; drop or click to upload PDF or Excel (.pdf, .xlsx, .xls, .csv)</p>
               `}
             </div>
             <button type="button" class="btn btn-sm compare-browse-btn"
               onclick="event.stopPropagation(); document.getElementById('comparePdfInput').click()">
-              <i class="fa-solid fa-plus"></i> Attach PDF
+              <i class="fa-solid fa-upload"></i> Upload PDF / Excel
             </button>
-            <input type="file" id="comparePdfInput" accept=".pdf,application/pdf" style="display: none;"
+            <input type="file" id="comparePdfInput" accept=".pdf,application/pdf,.xlsx,.xls,.csv" style="display: none;"
               onchange="window.RaigonCompare.handlePdfUpload('${safeStore}', this.files); this.value='';">
           </div>
 
-          <!-- RIGHT: LULU SALES REPORT (EXCEL) -->
+          <!-- 2: LULU SALES REPORT (PDF or EXCEL) -->
           <div class="compare-upload-card compare-excel-card ${hasReports ? 'has-file' : ''}"
             onclick="document.getElementById('compareExcelInput').click()"
             ondragover="event.preventDefault(); this.classList.add('drag-over');"
@@ -939,23 +1250,52 @@ class ReportCompareManager {
                 <span class="compare-source-tag tag-excel">LULU MALL REPORT</span>
                 ${hasReports ? `<span class="compare-status-tag ok"><i class="fa-solid fa-circle-check"></i> ${attachedReports.length} Report(s)</span>` : ''}
               </div>
-              <h4 class="compare-upload-title">Lulu Sales Report (Excel / CSV)</h4>
+              <h4 class="compare-upload-title">Lulu Sales Report (PDF / Excel)</h4>
               ${attachedReports.length > 0 ? `
                 <p class="compare-file-meta"><strong>${attachedReports.length} attached</strong> • ${summary.totalSold} pcs total sold</p>
               ` : `
-                <p class="compare-upload-desc">Drag &amp; drop or click to attach Excel / CSV (.xlsx, .xls, .csv)</p>
+                <p class="compare-upload-desc">Drag &amp; drop or click to upload PDF or Excel (.pdf, .xlsx, .xls, .csv)</p>
               `}
             </div>
             <button type="button" class="btn btn-sm compare-browse-btn"
               onclick="event.stopPropagation(); document.getElementById('compareExcelInput').click()">
-              <i class="fa-solid fa-plus"></i> Attach Excel
+              <i class="fa-solid fa-upload"></i> Upload PDF / Excel
             </button>
-            <input type="file" id="compareExcelInput" accept=".xlsx,.xls,.csv" style="display: none;"
+            <input type="file" id="compareExcelInput" accept=".pdf,application/pdf,.xlsx,.xls,.csv" style="display: none;"
               onchange="window.RaigonCompare.handleExcelUpload('${safeStore}', this.files); this.value='';">
+          </div>
+
+          <!-- 3: RETURN / DAMAGE ITEMS (PDF or EXCEL) -->
+          <div class="compare-upload-card compare-return-card ${hasReturns ? 'has-file' : ''}"
+            onclick="document.getElementById('compareReturnInput').click()"
+            ondragover="event.preventDefault(); this.classList.add('drag-over');"
+            ondragleave="this.classList.remove('drag-over');"
+            ondrop="event.preventDefault(); this.classList.remove('drag-over'); window.RaigonCompare.handleReturnUpload('${safeStore}', event.dataTransfer.files);">
+            <div class="compare-upload-icon return-icon">
+              <i class="fa-solid fa-rotate-left"></i>
+            </div>
+            <div class="compare-upload-info">
+              <div class="compare-upload-badge-row">
+                <span class="compare-source-tag tag-return">RETURN / DAMAGE</span>
+                ${hasReturns ? `<span class="compare-status-tag ok"><i class="fa-solid fa-circle-check"></i> ${summary.totalReturn} pcs</span>` : ''}
+              </div>
+              <h4 class="compare-upload-title">Return &amp; Damage Bill (PDF / Excel)</h4>
+              ${hasReturns ? `
+                <p class="compare-file-meta"><strong>${attachedReturns.length} item row(s)</strong> • ${summary.totalReturn} pcs returned</p>
+              ` : `
+                <p class="compare-upload-desc">Drag &amp; drop or click to upload PDF or Excel (.pdf, .xlsx, .xls, .csv)</p>
+              `}
+            </div>
+            <button type="button" class="btn btn-sm compare-browse-btn"
+              onclick="event.stopPropagation(); document.getElementById('compareReturnInput').click()">
+              <i class="fa-solid fa-upload"></i> Upload PDF / Excel
+            </button>
+            <input type="file" id="compareReturnInput" accept=".pdf,application/pdf,.xlsx,.xls,.csv" style="display: none;"
+              onchange="window.RaigonCompare.handleReturnUpload('${safeStore}', this.files); this.value='';">
           </div>
         </div>
 
-        ${(attachedInvoices.length > 0 || attachedReports.length > 0) ? `
+        ${(attachedInvoices.length > 0 || attachedReports.length > 0 || attachedReturns.length > 0) ? `
           <div class="compare-attached-files-grid">
             <div class="compare-attached-col">
               <div class="compare-attached-col-title"><i class="fa-solid fa-file-invoice" style="color: #EA5455;"></i> Attached Invoices (${attachedInvoices.length})</div>
@@ -974,19 +1314,37 @@ class ReportCompareManager {
             </div>
 
             <div class="compare-attached-col">
-              <div class="compare-attached-col-title"><i class="fa-solid fa-file-csv" style="color: #28C76F;"></i> Attached Sales Reports (${attachedReports.length})</div>
-              ${attachedReports.length === 0 ? `<p class="text-xs text-muted">No sales reports attached yet.</p>` : attachedReports.map(rep => `
-                <div class="compare-attached-chip">
-                  <div class="compare-attached-chip-info">
-                    <strong>${rep.file_name}</strong>
-                    <span>${rep.site_code && rep.site_code !== 'default' ? `Site ${rep.site_code} · ` : ''}${rep.date_range_start ? `${rep.date_range_start}${rep.date_range_end && rep.date_range_end !== rep.date_range_start ? ` – ${rep.date_range_end}` : ''} · ` : ''}${rep.total_sold_qty} pcs sold</span>
+              <div class="compare-attached-col-title"><i class="fa-solid fa-file-csv" style="color: #28C76F;"></i> Attached Sales &amp; Return Reports (${attachedReports.length + attachedReturns.length})</div>
+              ${attachedReports.length === 0 && attachedReturns.length === 0 ? `<p class="text-xs text-muted">No sales or return reports attached yet.</p>` : `
+                ${attachedReports.map(rep => `
+                  <div class="compare-attached-chip">
+                    <div class="compare-attached-chip-info">
+                      <strong>${rep.file_name}</strong>
+                      <span>${rep.site_code && rep.site_code !== 'default' ? `Site ${rep.site_code} · ` : ''}${rep.date_range_start ? `${rep.date_range_start}${rep.date_range_end && rep.date_range_end !== rep.date_range_start ? ` – ${rep.date_range_end}` : ''} · ` : ''}${rep.total_sold_qty} pcs sold</span>
+                    </div>
+                    <button type="button" class="compare-chip-del" title="Remove ${rep.file_name}"
+                      onclick="window.RaigonCompare.deleteAttachedSalesReport('${rep.id}', '${String(rep.file_name).replace(/'/g, "\\'")}', '${safeStore}')">
+                      <i class="fa-solid fa-trash-can"></i>
+                    </button>
                   </div>
-                  <button type="button" class="compare-chip-del" title="Remove ${rep.file_name}"
-                    onclick="window.RaigonCompare.deleteAttachedSalesReport('${rep.id}', '${String(rep.file_name).replace(/'/g, "\\'")}', '${safeStore}')">
-                    <i class="fa-solid fa-trash-can"></i>
-                  </button>
-                </div>
-              `).join('')}
+                `).join('')}
+                ${attachedReturns.map(ret => {
+                  let fName = 'Return/Damage';
+                  try { fName = JSON.parse(ret.note || '{}').fileName || fName; } catch (_) {}
+                  return `
+                    <div class="compare-attached-chip">
+                      <div class="compare-attached-chip-info">
+                        <strong>Return: #${ret.article_code}</strong>
+                        <span>${fName} · ${ret.delta_qty} pcs returned</span>
+                      </div>
+                      <button type="button" class="compare-chip-del" title="Remove return entry"
+                        onclick="window.RaigonCompare.deleteAttachedReturn('${ret.id}', '${safeStore}')">
+                        <i class="fa-solid fa-trash-can"></i>
+                      </button>
+                    </div>
+                  `;
+                }).join('')}
+              `}
             </div>
           </div>
         ` : ''}
@@ -1033,8 +1391,8 @@ class ReportCompareManager {
               </div>
               <strong class="compare-kpi-value" style="color: #C89D3C;">${summary.totalBalance} <small>nos</small></strong>
               <div class="compare-kpi-foot">
-                <span>In Store Inventory</span>
-                <span class="compare-kpi-chip" style="background: rgba(212, 191, 138, 0.2); color: #9A741B;">${100 - overallPct}% Left</span>
+                <span>Return/Dmg: ${summary.totalReturn}</span>
+                <span class="compare-kpi-chip" style="background: rgba(212, 191, 138, 0.2); color: #9A741B;">${Math.max(0, 100 - overallPct)}% Left</span>
               </div>
             </div>
 
@@ -1061,8 +1419,9 @@ class ReportCompareManager {
                   <th>Article Code</th>
                   <th>Description of Goods</th>
                   <th>Rate (₹)</th>
-                  <th>Raigon PDF (Sent)</th>
-                  <th>Lulu Excel (Sold)</th>
+                  <th>Dispatch (Sent)</th>
+                  <th>Lulu (Sold)</th>
+                  <th>Return / Dmg</th>
                   <th>Balance</th>
                   <th>Sales %</th>
                   <th>Sales (₹)</th>
@@ -1071,7 +1430,7 @@ class ReportCompareManager {
               <tbody>
                 ${visibleRows.length === 0 ? `
                   <tr>
-                    <td colspan="8" style="text-align: center; padding: 24px; color: var(--text-muted);">
+                    <td colspan="9" style="text-align: center; padding: 24px; color: var(--text-muted);">
                       No items found in uploaded reports.
                     </td>
                   </tr>
@@ -1088,6 +1447,7 @@ class ReportCompareManager {
                       <td class="font-medium">${r.rate > 0 ? `₹${r.rate.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</td>
                       <td class="font-bold">${r.sentQty} <span class="text-xs text-muted">nos</span></td>
                       <td class="font-bold" style="color: #28C76F;">${r.soldQty} <span class="text-xs text-muted">nos</span></td>
+                      <td class="font-bold" style="color: ${r.returnQty > 0 ? '#EA5455' : 'var(--text-muted)'};">${r.returnQty} <span class="text-xs text-muted">nos</span></td>
                       <td class="font-bold" style="color: ${balColor};">${r.balance} <span class="text-xs text-muted">nos</span></td>
                       <td>
                         <div class="sell-rate-cell">
@@ -1108,7 +1468,7 @@ class ReportCompareManager {
       })() : `
           <div class="compare-empty-state">
             <i class="fa-solid fa-scale-balanced"></i>
-            <p>Attach <strong>Raigon Invoice PDF</strong> and <strong>Lulu Sales Excel / CSV</strong> above to view the stock &amp; sales comparison.</p>
+            <p>Upload <strong>Raigon Dispatch</strong>, <strong>Lulu Sales</strong>, or <strong>Return &amp; Damage</strong> reports (PDF or Excel) above to preview the tally.</p>
           </div>
         `}
       </section>

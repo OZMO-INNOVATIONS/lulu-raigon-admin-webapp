@@ -33,7 +33,15 @@ class RaigonServerClient {
     } catch (e) {
       // ignore
     }
-    return { shops: [], branches: [], invoices: [], salesReports: [], adjustments: [] };
+    return {
+      shops: [],
+      branches: [],
+      invoices: [],
+      salesReports: [],
+      adjustments: [],
+      frameMaterials: [],
+      fixedProducts: []
+    };
   }
 
   saveCache() {
@@ -63,12 +71,14 @@ class RaigonServerClient {
     this.syncing = true;
     this.lastError = null;
     try {
-      const [shops, branches, invoices, salesReports, adjustments] = await Promise.all([
+      const [shops, branches, invoices, salesReports, adjustments, frameMaterials, fixedProducts] = await Promise.all([
         this.request('shops?select=*&order=created_at.asc'),
         this.request('branches?select=*&order=created_at.asc'),
         this.request('invoices?select=*&order=uploaded_at.desc'),
         this.request('sales_reports?select=*&order=uploaded_at.desc'),
-        this.request('adjustments?select=*&order=created_at.desc')
+        this.request('adjustments?select=*&order=created_at.desc'),
+        this.request('frame_materials?select=*&order=created_at.asc').catch(() => []),
+        this.request('fixed_products?select=*&order=created_at.asc').catch(() => [])
       ]);
 
       this.state = {
@@ -76,7 +86,9 @@ class RaigonServerClient {
         branches: branches || [],
         invoices: invoices || [],
         salesReports: salesReports || [],
-        adjustments: adjustments || []
+        adjustments: adjustments || [],
+        frameMaterials: frameMaterials || [],
+        fixedProducts: fixedProducts || []
       };
 
       this.saveCache();
@@ -392,6 +404,121 @@ class RaigonServerClient {
     ]);
     await this.deleteRow('branches', branch.id).catch(() => {});
     this.notify();
+  }
+
+  getReturnsForStore(storeName) {
+    const branch = this.findBranchForStore(storeName);
+    if (!branch) return [];
+    return this.state.adjustments.filter(a => a.branch_id === branch.id);
+  }
+
+  async addReturnAdjustment(adj) {
+    this.state.adjustments.unshift(adj);
+    this.saveCache();
+    await this.upsert('adjustments', adj);
+    this.notify();
+    return adj;
+  }
+
+  async deleteAdjustment(adjId) {
+    this.state.adjustments = this.state.adjustments.filter(a => a.id !== adjId);
+    this.saveCache();
+    await this.deleteRow('adjustments', adjId);
+    this.notify();
+  }
+
+  async clearReturnsForStore(storeName) {
+    const branch = this.findBranchForStore(storeName);
+    if (!branch) return;
+    const ids = this.state.adjustments.filter(a => a.branch_id === branch.id).map(a => a.id);
+    this.state.adjustments = this.state.adjustments.filter(a => a.branch_id !== branch.id);
+    this.saveCache();
+    await Promise.all(ids.map(id => this.deleteRow('adjustments', id).catch(() => {})));
+    this.notify();
+  }
+
+  async upsertMaterial(row) {
+    const idx = this.state.frameMaterials.findIndex(m => m.id === row.id);
+    if (idx >= 0) {
+      this.state.frameMaterials[idx] = row;
+    } else {
+      this.state.frameMaterials.unshift(row);
+    }
+    this.saveCache();
+    await this.upsert('frame_materials', row);
+    this.notify();
+    return row;
+  }
+
+  async deleteMaterial(id) {
+    this.state.frameMaterials = this.state.frameMaterials.filter(m => m.id !== id);
+    this.saveCache();
+    await this.deleteRow('frame_materials', id);
+    this.notify();
+  }
+
+  async upsertFixedProduct(row) {
+    const idx = this.state.fixedProducts.findIndex(p => p.id === row.id || p.code === row.code);
+    if (idx >= 0) {
+      this.state.fixedProducts[idx] = row;
+    } else {
+      this.state.fixedProducts.push(row);
+    }
+    this.saveCache();
+    await this.upsert('fixed_products', row);
+    this.notify();
+    return row;
+  }
+
+  async deleteFixedProduct(id) {
+    this.state.fixedProducts = this.state.fixedProducts.filter(p => p.id !== id);
+    this.saveCache();
+    await this.deleteRow('fixed_products', id);
+    this.notify();
+  }
+
+  async deleteMonthData(storeName, monthKey) {
+    if (!monthKey || !window.RaigonStorage) return { invoices: 0, reports: 0, returns: 0 };
+    const branches = this.getBranchesForLulu();
+    const targetBranchIds = storeName
+      ? new Set(branches.filter(b => this.getStoreDisplayName(b) === storeName).map(b => b.id))
+      : new Set(branches.map(b => b.id));
+
+    const matchMonth = (invOrRep, isInvoice) => {
+      if (!targetBranchIds.has(invOrRep.branch_id)) return false;
+      const dateStr = isInvoice
+        ? invOrRep.invoice_date
+        : (invOrRep.date_range_end || invOrRep.date_range_start);
+      return window.RaigonStorage.parseMonthKey(dateStr, invOrRep.uploaded_at) === monthKey;
+    };
+
+    const invIds = this.state.invoices.filter(i => matchMonth(i, true)).map(i => i.id);
+    const repIds = this.state.salesReports.filter(r => matchMonth(r, false)).map(r => r.id);
+    const adjIds = this.state.adjustments.filter(a => {
+      if (!targetBranchIds.has(a.branch_id)) return false;
+      let mKey = '';
+      try { mKey = JSON.parse(a.note || '{}').monthKey || ''; } catch (_) {}
+      if (!mKey) mKey = window.RaigonStorage.parseMonthKey('', a.created_at);
+      return mKey === monthKey;
+    }).map(a => a.id);
+
+    const invSet = new Set(invIds);
+    const repSet = new Set(repIds);
+    const adjSet = new Set(adjIds);
+
+    this.state.invoices = this.state.invoices.filter(i => !invSet.has(i.id));
+    this.state.salesReports = this.state.salesReports.filter(r => !repSet.has(r.id));
+    this.state.adjustments = this.state.adjustments.filter(a => !adjSet.has(a.id));
+    this.saveCache();
+
+    await Promise.all([
+      ...invIds.map(id => this.deleteRow('invoices', id).catch(() => {})),
+      ...repIds.map(id => this.deleteRow('sales_reports', id).catch(() => {})),
+      ...adjIds.map(id => this.deleteRow('adjustments', id).catch(() => {}))
+    ]);
+
+    this.notify();
+    return { invoices: invIds.length, reports: repIds.length, returns: adjIds.length };
   }
 }
 
