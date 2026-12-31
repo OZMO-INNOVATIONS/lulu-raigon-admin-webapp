@@ -611,8 +611,8 @@ class DashboardView {
                 <tr>
                   <td class="excel-sticky-col excel-product-cell">
                     <div class="excel-prod-meta">
-                      <div class="excel-prod-name" title="${p.name}">${p.name}</div>
-                      <div class="excel-prod-sub">#${p.code} • ₹${p.rate.toLocaleString('en-IN')}</div>
+                      <div class="excel-prod-name" title="${window.escapeHtml(p.name)}">${window.escapeHtml(p.name)}</div>
+                      <div class="excel-prod-sub">#${window.escapeHtml(p.code)} • ₹${p.rate.toLocaleString('en-IN')}</div>
                     </div>
                   </td>
                   ${activeMonths.map(m => {
@@ -686,12 +686,10 @@ class DashboardView {
     });
   }
 
-  updateLedgerScrollUI() {
+  applyLedgerViewportHeight() {
     const scroller = document.getElementById('excelSheetScroll');
-    const wrap = document.getElementById('excelSheetWrap');
-    if (!scroller || !wrap) return;
+    if (!scroller) return;
 
-    // Measure first header row height for exact sticky second header offset
     const table = scroller.querySelector('.excel-ledger-table');
     const groupRow = table?.querySelector('thead tr.excel-month-group-row');
     if (table && groupRow) {
@@ -699,7 +697,6 @@ class DashboardView {
       if (gh > 0) table.style.setProperty('--excel-group-row-h', `${gh}px`);
     }
 
-    // Default visible height: header + 10 product rows + footer, clamped for short screens
     const thead = table?.querySelector('thead');
     const tfoot = table?.querySelector('tfoot');
     const rows = table ? Array.from(table.querySelectorAll('tbody tr')) : [];
@@ -716,6 +713,12 @@ class DashboardView {
     } else {
       scroller.style.maxHeight = 'none';
     }
+  }
+
+  updateLedgerScrollUI() {
+    const scroller = document.getElementById('excelSheetScroll');
+    const wrap = document.getElementById('excelSheetWrap');
+    if (!scroller || !wrap) return;
 
     const maxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
     const canScroll = maxScroll > 6;
@@ -806,10 +809,16 @@ class DashboardView {
     if (this._ledgerResizeHandler) {
       window.removeEventListener('resize', this._ledgerResizeHandler);
     }
-    this._ledgerResizeHandler = () => this.updateLedgerScrollUI();
+    this._ledgerResizeHandler = () => {
+      this.applyLedgerViewportHeight();
+      this.updateLedgerScrollUI();
+    };
     window.addEventListener('resize', this._ledgerResizeHandler);
 
-    requestAnimationFrame(() => this.updateLedgerScrollUI());
+    requestAnimationFrame(() => {
+      this.applyLedgerViewportHeight();
+      this.updateLedgerScrollUI();
+    });
   }
 
   renderSelectedStoreInsights() {
@@ -825,8 +834,8 @@ class DashboardView {
           <div class="store-insights-banner-left">
             <span class="lulu-title-pill" style="width: 44px; height: 44px;"><img src="${window.RaigonStorage.getStoreLogo(ins.storeName)}" alt="${ins.storeName}"></span>
             <div>
-              <h3 class="store-insights-title">${ins.storeName} — Product Demand Analysis</h3>
-              <p class="store-insights-sub">${ins.city} • Store Manager: ${ins.manager}</p>
+              <h3 class="store-insights-title">${window.escapeHtml(ins.storeName)} — Product Demand Analysis</h3>
+              <p class="store-insights-sub">${window.escapeHtml(ins.city)} • Store Manager: ${window.escapeHtml(ins.manager)}</p>
             </div>
           </div>
           ${hasMore ? `
@@ -856,9 +865,9 @@ class DashboardView {
                   <div class="store-product-left">
                     <div class="store-product-badge">#${idx + 1}</div>
                     <div class="store-product-info">
-                      <div class="store-product-name" title="${p.name}">${p.name}</div>
+                      <div class="store-product-name" title="${window.escapeHtml(p.name)}">${window.escapeHtml(p.name)}</div>
                       <div class="store-product-meta-row">
-                        <span class="store-code-tag">#${p.code}</span>
+                        <span class="store-code-tag">#${window.escapeHtml(p.code)}</span>
                         <span class="store-product-code">Bal: ${p.balance} nos${p.rate > 0 ? ` • ₹${Number(p.rate).toLocaleString('en-IN')}` : ''}</span>
                       </div>
                     </div>
@@ -890,9 +899,9 @@ class DashboardView {
                   <div class="store-product-left">
                     <div class="store-product-badge">#${idx + 1}</div>
                     <div class="store-product-info">
-                      <div class="store-product-name" title="${p.name}">${p.name}</div>
+                      <div class="store-product-name" title="${window.escapeHtml(p.name)}">${window.escapeHtml(p.name)}</div>
                       <div class="store-product-meta-row">
-                        <span class="store-code-tag">#${p.code}</span>
+                        <span class="store-code-tag">#${window.escapeHtml(p.code)}</span>
                         <span class="store-product-code">Bal: ${p.balance} nos${p.rate > 0 ? ` • ₹${Number(p.rate).toLocaleString('en-IN')}` : ''}</span>
                       </div>
                     </div>

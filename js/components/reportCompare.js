@@ -1302,10 +1302,10 @@ class ReportCompareManager {
               ${attachedInvoices.length === 0 ? `<p class="text-xs text-muted">No invoices attached yet.</p>` : attachedInvoices.map(inv => `
                 <div class="compare-attached-chip">
                   <div class="compare-attached-chip-info">
-                    <strong>${inv.invoice_number}</strong>
-                    <span>${inv.invoice_date || 'No date'}${inv.po_number ? ` · PO ${inv.po_number}` : ''} · ${inv.total_qty} pcs</span>
+                    <strong>${window.escapeHtml(inv.invoice_number)}</strong>
+                    <span>${window.escapeHtml(inv.invoice_date || 'No date')}${inv.po_number ? ` · PO ${window.escapeHtml(inv.po_number)}` : ''} · ${inv.total_qty} pcs</span>
                   </div>
-                  <button type="button" class="compare-chip-del" title="Remove ${inv.invoice_number}"
+                  <button type="button" class="compare-chip-del" title="Remove ${window.escapeHtml(inv.invoice_number)}"
                     onclick="window.RaigonCompare.deleteAttachedInvoice('${inv.id}', '${String(inv.invoice_number).replace(/'/g, "\\'")}', '${safeStore}')">
                     <i class="fa-solid fa-trash-can"></i>
                   </button>
@@ -1319,10 +1319,10 @@ class ReportCompareManager {
                 ${attachedReports.map(rep => `
                   <div class="compare-attached-chip">
                     <div class="compare-attached-chip-info">
-                      <strong>${rep.file_name}</strong>
-                      <span>${rep.site_code && rep.site_code !== 'default' ? `Site ${rep.site_code} · ` : ''}${rep.date_range_start ? `${rep.date_range_start}${rep.date_range_end && rep.date_range_end !== rep.date_range_start ? ` – ${rep.date_range_end}` : ''} · ` : ''}${rep.total_sold_qty} pcs sold</span>
+                      <strong>${window.escapeHtml(rep.file_name)}</strong>
+                      <span>${rep.site_code && rep.site_code !== 'default' ? `Site ${window.escapeHtml(rep.site_code)} · ` : ''}${rep.date_range_start ? `${window.escapeHtml(rep.date_range_start)}${rep.date_range_end && rep.date_range_end !== rep.date_range_start ? ` – ${window.escapeHtml(rep.date_range_end)}` : ''} · ` : ''}${rep.total_sold_qty} pcs sold</span>
                     </div>
-                    <button type="button" class="compare-chip-del" title="Remove ${rep.file_name}"
+                    <button type="button" class="compare-chip-del" title="Remove ${window.escapeHtml(rep.file_name)}"
                       onclick="window.RaigonCompare.deleteAttachedSalesReport('${rep.id}', '${String(rep.file_name).replace(/'/g, "\\'")}', '${safeStore}')">
                       <i class="fa-solid fa-trash-can"></i>
                     </button>
@@ -1334,8 +1334,8 @@ class ReportCompareManager {
                   return `
                     <div class="compare-attached-chip">
                       <div class="compare-attached-chip-info">
-                        <strong>Return: #${ret.article_code}</strong>
-                        <span>${fName} · ${ret.delta_qty} pcs returned</span>
+                        <strong>Return: #${window.escapeHtml(ret.article_code)}</strong>
+                        <span>${window.escapeHtml(fName)} · ${ret.delta_qty} pcs returned</span>
                       </div>
                       <button type="button" class="compare-chip-del" title="Remove return entry"
                         onclick="window.RaigonCompare.deleteAttachedReturn('${ret.id}', '${safeStore}')">
@@ -1439,10 +1439,10 @@ class ReportCompareManager {
           const balColor = r.balance === 0 ? '#EA5455' : (r.balance <= 3 ? '#FF9F43' : 'var(--text-primary)');
           return `
                     <tr>
-                      <td class="font-bold text-primary">${r.code}</td>
+                      <td class="font-bold text-primary">${window.escapeHtml(r.code)}</td>
                       <td>
-                        <div class="font-semibold">${r.name}</div>
-                        ${r.hsn ? `<div class="text-xs text-muted">HSN: ${r.hsn}</div>` : ''}
+                        <div class="font-semibold">${window.escapeHtml(r.name)}</div>
+                        ${r.hsn ? `<div class="text-xs text-muted">HSN: ${window.escapeHtml(r.hsn)}</div>` : ''}
                       </td>
                       <td class="font-medium">${r.rate > 0 ? `₹${r.rate.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</td>
                       <td class="font-bold">${r.sentQty} <span class="text-xs text-muted">nos</span></td>

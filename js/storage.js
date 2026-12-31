@@ -2,6 +2,15 @@
    Raigon Arts Management System - Lulu Mall Store Reports Storage Layer
    ========================================================================== */
 
+window.escapeHtml = function (val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+};
+
 const STORAGE_KEYS = {
   STORES: 'raigon_lulu_store_reports_v2',
   AUTH: 'raigon_arts_auth',

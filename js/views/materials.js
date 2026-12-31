@@ -77,27 +77,27 @@ class MaterialsView {
 
       return `
         <tr>
-          <td class="font-bold" style="color: var(--text-primary); white-space: nowrap;">${m.code}</td>
+          <td class="font-bold" style="color: var(--text-primary); white-space: nowrap;">${window.escapeHtml(m.code)}</td>
           <td>
             <div class="mat-name-cell">
-              <div class="mat-item-name">${m.name}</div>
+              <div class="mat-item-name">${window.escapeHtml(m.name)}</div>
               <div class="mat-item-meta">
-                <span class="mat-cat-tag">${m.category}</span>
-                ${m.spec ? `<span>${m.spec}</span>` : ''}
+                <span class="mat-cat-tag">${window.escapeHtml(m.category)}</span>
+                ${m.spec ? `<span>${window.escapeHtml(m.spec)}</span>` : ''}
               </div>
             </div>
           </td>
-          <td class="font-semibold" style="color: #2563EB; text-align: center; white-space: nowrap;">${m.stockIn} <small class="text-muted">${m.unit}</small></td>
-          <td class="font-semibold" style="text-align: center; white-space: nowrap;">${m.used} <small class="text-muted">${m.unit}</small></td>
+          <td class="font-semibold" style="color: #2563EB; text-align: center; white-space: nowrap;">${m.stockIn} <small class="text-muted">${window.escapeHtml(m.unit)}</small></td>
+          <td class="font-semibold" style="text-align: center; white-space: nowrap;">${m.used} <small class="text-muted">${window.escapeHtml(m.unit)}</small></td>
           <td>
             <div class="mat-bal-cell">
-              <strong style="color: ${barColor};">${m.balance} <small style="font-weight: 500;">${m.unit}</small></strong>
+              <strong style="color: ${barColor};">${m.balance} <small style="font-weight: 500;">${window.escapeHtml(m.unit)}</small></strong>
               <div class="mat-bal-track">
                 <div class="mat-bal-fill" style="width: ${pct}%; background: ${barColor};"></div>
               </div>
             </div>
           </td>
-          <td style="text-align: center; color: var(--text-muted); white-space: nowrap;">${m.minAlert} ${m.unit}</td>
+          <td style="text-align: center; color: var(--text-muted); white-space: nowrap;">${m.minAlert} ${window.escapeHtml(m.unit)}</td>
           <td style="text-align: center; white-space: nowrap;">
             <span class="excel-date-pill is-dispatch"><i class="fa-regular fa-calendar"></i> ${restockStr || '—'}</span>
           </td>
